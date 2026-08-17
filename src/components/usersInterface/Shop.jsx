@@ -4,82 +4,9 @@ import { IoSearchSharp, IoCloseSharp, IoHeartOutline, IoHeart } from 'react-icon
 import { FiFilter } from 'react-icons/fi';
 import { getFavourites, toggleFavourite } from '../../utils/favourites';
 import { addToCart } from '../../utils/cart';
+import { getProducts } from '../../utils/products';
 import ItemsDetails from './ItemsDetails';
 
-const ALL_PRODUCTS = [
-  {
-    id: 1,
-    category: 'SNEAKERS',
-    name: 'SNEAKERS A-01 VELOCITY',
-    price: 280.0,
-    tag: 'NEW',
-    desc: 'Engineered sole with structural TPU cage for maximum performance & street stability.',
-    img: 'https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?w=600&q=80',
-  },
-  {
-    id: 2,
-    category: 'WATCHES',
-    name: 'CHRONO-V MATTE WATCH',
-    price: 550.0,
-    tag: 'LIMITED',
-    desc: 'Forged steel case with sapphire crystal, precision movement and purple accents.',
-    img: 'https://images.unsplash.com/photo-1524805444758-089113d48a6d?w=600&q=80',
-  },
-  {
-    id: 3,
-    category: 'BAGS',
-    name: 'MODULAR CARRY-ALL BAG',
-    price: 190.0,
-    tag: null,
-    desc: '1000D Cordura ballistic fabric with laser-cut MOLLE webbing and weatherproofing.',
-    img: 'https://images.unsplash.com/photo-1548036328-c9fa89d128fa?w=600&q=80',
-  },
-  {
-    id: 4,
-    category: 'JACKETS',
-    name: 'STORM-RUNNER SHELL',
-    price: 340.0,
-    tag: 'NEW',
-    desc: 'Waterproof ripstop nylon shell with sealed magnetic seam vents.',
-    img: 'https://images.unsplash.com/photo-1551028719-00167b16eac5?w=600&q=80',
-  },
-  {
-    id: 5,
-    category: 'BACKPACKS',
-    name: 'CARGO-X DAYPACK',
-    price: 210.0,
-    tag: null,
-    desc: 'Hard-shell base panel with modular MOLLE straps and dedicated 16-inch laptop compartment.',
-    img: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=600&q=80',
-  },
-  {
-    id: 6,
-    category: 'SUNGLASSES',
-    name: 'OPTIC-9 CNC SHADES',
-    price: 120.0,
-    tag: 'LIMITED',
-    desc: 'CNC-milled matte aluminum arms with polarized smoke-tint anti-reflective lenses.',
-    img: 'https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=600&q=80',
-  },
-  {
-    id: 7,
-    category: 'SNEAKERS',
-    name: 'NEO RETRO HIGH-TOP',
-    price: 310.0,
-    tag: 'HOT',
-    desc: 'Retro-futuristic high-top with shock-absorbing honeycomb air cushion sole.',
-    img: 'https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?w=600&q=80',
-  },
-  {
-    id: 8,
-    category: 'JACKETS',
-    name: 'CYBER TRENCH COAT',
-    price: 420.0,
-    tag: 'LIMITED',
-    desc: 'Heavyweight matte black canvas trench coat with tactical buckle harness.',
-    img: 'https://images.unsplash.com/photo-1544441893-675973e31985?w=600&q=80',
-  },
-];
 
 const CATEGORIES = [
   'ALL',
@@ -102,6 +29,7 @@ export default function Shop() {
   const [searchTerm, setSearchTerm] = useState(urlSearch);
   const [sortBy, setSortBy] = useState('featured');
   const [toastMessage, setToastMessage] = useState(null);
+  const [productsList, setProductsList] = useState(getProducts());
   const [favourites, setFavourites] = useState(getFavourites());
   const [selectedProduct, setSelectedProduct] = useState(null);
 
@@ -118,14 +46,17 @@ export default function Shop() {
   }, [urlSearch]);
 
   useEffect(() => {
-    const handleFavUpdate = () => {
+    const handleUpdate = () => {
       setFavourites(getFavourites());
+      setProductsList(getProducts());
     };
-    window.addEventListener('favouritesUpdated', handleFavUpdate);
-    window.addEventListener('storage', handleFavUpdate);
+    window.addEventListener('favouritesUpdated', handleUpdate);
+    window.addEventListener('productsUpdated', handleUpdate);
+    window.addEventListener('storage', handleUpdate);
     return () => {
-      window.removeEventListener('favouritesUpdated', handleFavUpdate);
-      window.removeEventListener('storage', handleFavUpdate);
+      window.removeEventListener('favouritesUpdated', handleUpdate);
+      window.removeEventListener('productsUpdated', handleUpdate);
+      window.removeEventListener('storage', handleUpdate);
     };
   }, []);
 
@@ -150,23 +81,21 @@ export default function Shop() {
     );
   };
 
-  const filteredProducts = ALL_PRODUCTS.filter((p) => {
-    let matchesCategory = false;
-    if (selectedCategory === 'ALL') {
-      matchesCategory = true;
-    } else if (selectedCategory === 'FAVOURITES') {
-      matchesCategory = favourites.includes(p.id);
-    } else {
-      matchesCategory = p.category === selectedCategory;
+  const filteredProducts = productsList.filter((p) => {
+    if (selectedCategory === 'FAVOURITES') {
+      return favourites.includes(p.id);
     }
-
-    const matchesSearch =
-      p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.desc.toLowerCase().includes(searchTerm.toLowerCase());
-
-    const matchesTag = urlTag ? p.tag === urlTag : true;
-
-    return matchesCategory && matchesSearch && matchesTag;
+    if (selectedCategory !== 'ALL' && p.category !== selectedCategory) {
+      return false;
+    }
+    if (urlTag && p.tag !== urlTag) {
+      return false;
+    }
+    if (searchTerm.trim()) {
+      const q = searchTerm.toLowerCase();
+      return p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
+    }
+    return true;
   }).sort((a, b) => {
     if (sortBy === 'price-low') return a.price - b.price;
     if (sortBy === 'price-high') return b.price - a.price;

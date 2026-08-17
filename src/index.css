@@ -1,5 +1,128 @@
 @import "tailwindcss";
 
+@variant dark (&:where(.dark, .dark *));
+
+/* GLOBAL DARK MODE OVERRIDES */
+html.dark,
+body.dark {
+  background-color: #0d0e12 !important;
+  color: #f3f4f6 !important;
+}
+
+html.dark main {
+  background-color: #0d0e12 !important;
+  color: #f3f4f6 !important;
+}
+
+html.dark .bg-white {
+  background-color: #16181d !important;
+  color: #f3f4f6 !important;
+}
+
+html.dark .bg-gray-100,
+html.dark .bg-gray-50 {
+  background-color: #1f222a !important;
+  color: #f3f4f6 !important;
+}
+
+html.dark .text-black {
+  color: #ffffff !important;
+}
+
+html.dark .text-gray-600,
+html.dark .text-gray-500,
+html.dark .text-gray-700 {
+  color: #a1a1aa !important;
+}
+
+html.dark .border-black,
+html.dark .border-2,
+html.dark .border-3,
+html.dark .border-4 {
+  border-color: #374151 !important;
+}
+
+/* Color Tint Overrides in Dark Mode */
+html.dark .bg-emerald-50 {
+  background-color: rgba(6, 78, 59, 0.4) !important;
+  color: #a7f3d0 !important;
+}
+
+html.dark .bg-blue-50 {
+  background-color: rgba(30, 58, 138, 0.4) !important;
+  color: #bfdbfe !important;
+}
+
+html.dark .bg-purple-50 {
+  background-color: rgba(88, 28, 135, 0.4) !important;
+  color: #e9d5ff !important;
+}
+
+html.dark .bg-red-50 {
+  background-color: rgba(127, 29, 29, 0.4) !important;
+  color: #fecaca !important;
+}
+
+/* BASE SHADOWS IN DARK MODE */
+html.dark .shadow-\[3px_3px_0_0_\#000\],
+html.dark .shadow-\[3px_3px_0px_0px_rgba\(0\,0\,0\,1\)\],
+html.dark .shadow-\[4px_4px_0_0_\#000\],
+html.dark .shadow-\[4px_4px_0_\#000\],
+html.dark .shadow-\[5px_5px_0_0_\#000\],
+html.dark .shadow-\[6px_6px_0_0_\#000\],
+html.dark .shadow-\[8px_8px_0_0_\#000\],
+html.dark .shadow-\[8px_8px_0_\#000\] {
+  box-shadow: 4px 4px 0 0 #374151;
+}
+
+/* DYNAMIC HOVER SHADOW ANIMATIONS IN DARK MODE */
+html.dark .hover\:shadow-\[2px_2px_0_\#000\]:hover,
+html.dark .hover\:shadow-\[2px_2px_0_0_\#000\]:hover,
+html.dark .hover\:shadow-\[3px_3px_0px_0px_rgba\(0\,0\,0\,1\)\]:hover,
+html.dark .hover\:shadow-\[3px_3px_0_0_\#000\]:hover {
+  box-shadow: 2px 2px 0 0 #52525b !important;
+}
+
+html.dark .hover\:shadow-\[4px_4px_0_\#000\]:hover,
+html.dark .hover\:shadow-\[4px_4px_0_0_\#000\]:hover,
+html.dark .hover\:shadow-\[5px_5px_0_0_\#000\]:hover,
+html.dark .hover\:shadow-\[6px_6px_0_0_\#000\]:hover {
+  box-shadow: 5px 5px 0 0 #52525b !important;
+}
+
+html.dark .hover\:shadow-none:hover,
+html.dark .active\:shadow-none:active {
+  box-shadow: none !important;
+}
+
+/* Inputs, Selects, and Textareas */
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: #1f222a !important;
+  color: #ffffff !important;
+  border-color: #4b5563 !important;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #9ca3af !important;
+}
+
+/* Tables in Dark Mode */
+html.dark table thead tr {
+  background-color: #272a34 !important;
+  color: #ffffff !important;
+}
+
+html.dark table tbody tr {
+  border-color: #272a34 !important;
+}
+
+html.dark table tbody tr:hover {
+  background-color: #272a34 !important;
+}
+
 .border-reveal {
   position: relative;
 }

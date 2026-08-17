@@ -5,13 +5,18 @@ import {
   IoTrashOutline,
   IoCartOutline,
   IoLocationOutline,
-  IoPencil,
   IoCardOutline,
   IoCashOutline,
   IoQrCodeOutline,
   IoCheckmarkCircle,
   IoArrowBack,
   IoShieldCheckmarkOutline,
+  IoPricetagOutline,
+  IoArrowForward,
+  IoScanOutline,
+  IoAdd,
+  IoRemove,
+  IoBagHandleOutline,
 } from 'react-icons/io5';
 import {
   getCart,
@@ -20,16 +25,21 @@ import {
   removeFromCart,
   clearCart,
 } from '../../utils/cart';
-import { getShippingAddress, saveShippingAddress, deleteShippingAddress } from '../../utils/address';
+import { getShippingAddress, saveShippingAddress } from '../../utils/address';
+import { createOrder } from '../../utils/orders';
+import { validatePromo } from '../../utils/promos';
+import { getSettings } from '../../utils/settings';
 
 export default function CartDrawer({ isOpen, onClose }) {
   const navigate = useNavigate();
+
   const [cartItems, setCartItems] = useState(getCart());
   const [shippingAddress, setShippingAddress] = useState(getShippingAddress());
-  
+  const [settings, setSettings] = useState(getSettings());
+
   // Step state: 'cart' | 'address' | 'payment' | 'success'
   const [checkoutStep, setCheckoutStep] = useState('cart');
-  
+
   // Address form
   const [addressForm, setAddressForm] = useState({
     fullName: '',
@@ -39,9 +49,14 @@ export default function CartDrawer({ isOpen, onClose }) {
     postalCode: '',
   });
 
+  // Promo Code state
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState(null);
+  const [promoError, setPromoError] = useState('');
+
   // Payment method: 'cod' | 'card' | 'qr'
   const [paymentMethod, setPaymentMethod] = useState('cod');
-  
+
   // Credit card details
   const [cardDetails, setCardDetails] = useState({
     number: '',
@@ -50,11 +65,12 @@ export default function CartDrawer({ isOpen, onClose }) {
     cvv: '',
   });
 
-  // Order summary details after checkout completes
+  // Completed order receipt
   const [completedOrder, setCompletedOrder] = useState(null);
 
   const syncState = () => {
     setCartItems(getCart());
+    setSettings(getSettings());
     const addr = getShippingAddress();
     setShippingAddress(addr);
     if (addr) {
@@ -72,732 +88,821 @@ export default function CartDrawer({ isOpen, onClose }) {
     if (isOpen) {
       syncState();
       setCheckoutStep('cart');
+      setAppliedPromo(null);
+      setPromoInput('');
+      setPromoError('');
     }
     window.addEventListener('cartUpdated', syncState);
     window.addEventListener('addressUpdated', syncState);
+    window.addEventListener('settingsUpdated', syncAllState);
+    window.addEventListener('themeUpdated', syncState);
     window.addEventListener('storage', syncState);
     return () => {
       window.removeEventListener('cartUpdated', syncState);
       window.removeEventListener('addressUpdated', syncState);
+      window.removeEventListener('settingsUpdated', syncAllState);
+      window.removeEventListener('themeUpdated', syncState);
       window.removeEventListener('storage', syncState);
     };
   }, [isOpen]);
 
+  const syncAllState = () => {
+    syncState();
+  };
+
   if (!isOpen) return null;
 
-  const total = getCartTotal();
+  const subtotal = getCartTotal();
 
-  // Navigation handlers
-  const handleProceedToCheckout = () => {
-    if (cartItems.length === 0) return;
-    const currentAddr = getShippingAddress();
-    if (!currentAddr || !currentAddr.street || !currentAddr.fullName) {
-      setCheckoutStep('address');
+  // Shipping Calculation
+  const freeThreshold = settings.freeShippingThreshold || 200;
+  const isFreeShipping = subtotal >= freeThreshold || appliedPromo?.promo?.type === 'shipping';
+  const shippingFee = cartItems.length === 0 ? 0 : isFreeShipping ? 0 : 15.0;
+  const shippingProgress = Math.min(100, (subtotal / freeThreshold) * 100);
+
+  // Discount Calculation
+  const discountAmount = appliedPromo ? appliedPromo.discountAmount : 0;
+
+  // Tax Calculation
+  const taxRate = settings.taxRate || 8;
+  const taxableAmount = Math.max(0, subtotal - discountAmount);
+  const taxFee = (taxableAmount * taxRate) / 100;
+
+  // Grand Total
+  const grandTotal = Math.max(0, subtotal - discountAmount + shippingFee + taxFee);
+
+  // Promo Handlers
+  const handleApplyPromo = (codeToApply = promoInput) => {
+    setPromoError('');
+    if (!codeToApply.trim()) return;
+    const res = validatePromo(codeToApply, subtotal);
+    if (res.valid) {
+      setAppliedPromo(res);
+      setPromoError('');
     } else {
-      setCheckoutStep('payment');
+      setAppliedPromo(null);
+      setPromoError(res.message);
     }
   };
 
-  const handleSaveAddress = (e) => {
+  const handleRemovePromo = () => {
+    setAppliedPromo(null);
+    setPromoInput('');
+    setPromoError('');
+  };
+
+  // Quantity Handlers
+  const handleQtyChange = (id, delta) => {
+    const item = cartItems.find((i) => (i.id !== undefined ? i.id === id : i.name === id));
+    if (item) {
+      const newQty = (item.quantity || 1) + delta;
+      updateCartQuantity(id, newQty);
+    }
+  };
+
+  const handleRemoveItem = (id) => {
+    removeFromCart(id);
+  };
+
+  // Step Handlers
+  const handleProceedToAddress = () => {
+    if (cartItems.length === 0) return;
+    if (shippingAddress && shippingAddress.fullName && shippingAddress.street) {
+      setCheckoutStep('payment');
+    } else {
+      setCheckoutStep('address');
+    }
+  };
+
+  const handleSaveAddressForm = (e) => {
     e.preventDefault();
     if (!addressForm.fullName || !addressForm.street || !addressForm.city) {
-      alert('Please fill out your Full Name, Street Address, and City.');
+      alert('Please fill in required address fields');
       return;
     }
-    const saved = saveShippingAddress(addressForm);
-    setShippingAddress(saved);
+    saveShippingAddress(addressForm);
+    setShippingAddress(addressForm);
     setCheckoutStep('payment');
   };
 
-  const handleDeleteAddress = () => {
-    if (window.confirm('Are you sure you want to delete your saved address?')) {
-      deleteShippingAddress();
-      setShippingAddress(null);
-      setAddressForm({
-        fullName: '',
-        phone: '',
-        street: '',
-        city: '',
-        postalCode: '',
-      });
-    }
-  };
-
-  const handleCardNumberChange = (e) => {
-    let val = e.target.value.replace(/\D/g, '').slice(0, 16);
-    val = val.replace(/(.{4})/g, '$1 ').trim();
-    setCardDetails({ ...cardDetails, number: val });
-  };
-
-  const handleExpiryChange = (e) => {
-    let val = e.target.value.replace(/\D/g, '').slice(0, 4);
-    if (val.length >= 3) {
-      val = `${val.slice(0, 2)}/${val.slice(2)}`;
-    }
-    setCardDetails({ ...cardDetails, expiry: val });
-  };
-
-  const handleFinalPaymentSubmit = (e) => {
-    e.preventDefault();
-
+  // Place Order Handler
+  const handlePlaceOrder = () => {
+    let paymentLabel = 'Cash on Delivery';
     if (paymentMethod === 'card') {
-      if (!cardDetails.number || cardDetails.number.replace(/\s/g, '').length < 16) {
-        alert('Please enter a valid 16-digit card number.');
-        return;
-      }
-      if (!cardDetails.expiry || cardDetails.expiry.length < 5) {
-        alert('Please enter a valid expiry date (MM/YY).');
-        return;
-      }
-      if (!cardDetails.cvv || cardDetails.cvv.length < 3) {
-        alert('Please enter a valid CVV.');
-        return;
-      }
+      const last4 = cardDetails.number ? cardDetails.number.slice(-4) : '4242';
+      paymentLabel = `Credit Card (**** ${last4})`;
+    } else if (paymentMethod === 'qr') {
+      paymentLabel = 'CyberPay QR Scan';
     }
 
-    const orderId = `NEO-${Math.floor(100000 + Math.random() * 900000)}`;
-    const summary = {
-      id: orderId,
-      items: [...cartItems],
-      total: total,
-      address: shippingAddress || addressForm,
-      paymentMethod:
-        paymentMethod === 'cod'
-          ? 'Cash on Delivery (COD)'
-          : paymentMethod === 'card'
-          ? `Credit Card (**** ${cardDetails.number.slice(-4) || '4242'})`
-          : 'ABA Bank KHQR Pay',
-      date: new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
+    const orderData = {
+      customer: {
+        fullName: shippingAddress?.fullName || addressForm.fullName || 'Valued Customer',
+        email: shippingAddress?.email || 'customer@neoshop.io',
+        phone: shippingAddress?.phone || addressForm.phone || 'N/A',
+        address: `${shippingAddress?.street || addressForm.street}`,
+        city: `${shippingAddress?.city || addressForm.city}`,
+        postalCode: `${shippingAddress?.postalCode || addressForm.postalCode}`,
+      },
+      items: cartItems.map((item) => ({
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        quantity: item.quantity || 1,
+        category: item.category || 'General',
+      })),
+      paymentMethod: paymentLabel,
+      subtotal,
+      discount: discountAmount,
+      tax: taxFee,
+      shipping: shippingFee,
+      total: grandTotal,
     };
 
-    setCompletedOrder(summary);
+    const newOrder = createOrder(orderData);
+    setCompletedOrder(newOrder);
     clearCart();
     setCheckoutStep('success');
   };
 
+  const totalItemCount = cartItems.reduce((acc, i) => acc + (i.quantity || 1), 0);
+
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden font-mono">
+    <div className="fixed inset-0 z-50 overflow-hidden font-mono text-black dark:text-white">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/60 transition-opacity"
+        className="absolute inset-0 bg-black/70 backdrop-blur-xs transition-opacity duration-300 animate-fade-in"
         onClick={onClose}
       />
 
-      <div className="fixed inset-y-0 right-0 max-w-full flex pl-0 sm:pl-10">
-        <div className="w-screen max-w-md bg-white border-l-0 sm:border-l-4 border-black shadow-[-8px_0_0_#000] flex flex-col">
-          {/* Header */}
-          <div className="p-4 sm:p-6 border-b-4 border-black flex justify-between items-center bg-[#5b5fef] text-white">
-            <div className="flex items-center gap-2">
-              {checkoutStep !== 'cart' && checkoutStep !== 'success' && (
-                <button
-                  onClick={() =>
-                    setCheckoutStep(checkoutStep === 'payment' ? 'address' : 'cart')
-                  }
-                  className="p-1 hover:bg-black/20 rounded cursor-pointer mr-1"
-                  title="Back"
-                >
-                  <IoArrowBack size={20} />
-                </button>
-              )}
-              <IoCartOutline size={24} />
-              <h2 className="text-base sm:text-xl font-black tracking-tight uppercase">
-                {checkoutStep === 'cart'
-                  ? 'YOUR CART'
-                  : checkoutStep === 'address'
-                  ? 'SHIPPING ADDRESS'
-                  : checkoutStep === 'payment'
-                  ? 'PAYMENT GATEWAY'
-                  : 'ORDER CONFIRMED'}
-              </h2>
+      {/* Drawer Container Panel */}
+      <div className="absolute inset-y-0 right-0 max-w-full flex pl-0 sm:pl-10">
+        <div className="w-screen max-w-md bg-white dark:bg-gray-950 border-l-0 sm:border-l-4 border-black dark:border-gray-800 shadow-2xl flex flex-col h-[100dvh] justify-between transition-transform duration-300">
+          
+          {/* DRAWER HEADER */}
+          <div className="bg-black dark:bg-gray-900 text-white p-3.5 sm:p-4 border-b-4 border-black dark:border-gray-800 shrink-0 space-y-2.5">
+            {/* Mobile Touch Drag Handle Visual Indicator */}
+            <div className="sm:hidden w-10 h-1 bg-gray-600 rounded-full mx-auto mb-1" />
+
+            <div className="flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                {checkoutStep !== 'cart' && checkoutStep !== 'success' && (
+                  <button
+                    onClick={() =>
+                      setCheckoutStep(checkoutStep === 'payment' ? 'address' : 'cart')
+                    }
+                    className="p-1.5 bg-gray-800 hover:bg-gray-700 text-white border border-gray-600 transition-colors cursor-pointer"
+                    aria-label="Go Back"
+                  >
+                    <IoArrowBack size={18} />
+                  </button>
+                )}
+                <h2 className="text-lg sm:text-xl font-black tracking-tight flex items-center gap-2">
+                  <IoCartOutline className="text-[#5b5fef]" size={22} />
+                  <span>YOUR BAG</span>
+                  {totalItemCount > 0 && (
+                    <span className="bg-[#5b5fef] text-white text-[10px] font-black px-2 py-0.5 border border-white">
+                      {totalItemCount} {totalItemCount === 1 ? 'ITEM' : 'ITEMS'}
+                    </span>
+                  )}
+                </h2>
+              </div>
+
+              <button
+                onClick={onClose}
+                className="p-1.5 bg-red-600 hover:bg-red-700 text-white border border-black dark:border-white transition-colors cursor-pointer shadow-[2px_2px_0_0_#fff]"
+                aria-label="Close Cart"
+              >
+                <IoClose size={18} />
+              </button>
             </div>
-            <button
-              onClick={onClose}
-              className="p-1.5 border-2 border-black bg-white text-black hover:bg-red-500 hover:text-white transition-colors cursor-pointer"
-              aria-label="Close cart"
-            >
-              <IoClose size={20} />
-            </button>
+
+            {/* STEP PROGRESS WIZARD BAR (RESPONSIVE FOR MOBILE) */}
+            <div className="grid grid-cols-4 gap-1 text-[9px] font-black text-center pt-1">
+              <div
+                className={`py-1 px-0.5 border-b-3 transition-all flex items-center justify-center gap-1 ${
+                  checkoutStep === 'cart'
+                    ? 'border-[#5b5fef] text-white bg-[#5b5fef]/20 font-black'
+                    : 'border-gray-800 text-gray-400'
+                }`}
+              >
+                <span className="text-[#5b5fef]">01</span>
+                <span>BAG</span>
+              </div>
+              <div
+                className={`py-1 px-0.5 border-b-3 transition-all flex items-center justify-center gap-1 ${
+                  checkoutStep === 'address'
+                    ? 'border-[#5b5fef] text-white bg-[#5b5fef]/20 font-black'
+                    : 'border-gray-800 text-gray-400'
+                }`}
+              >
+                <span className="text-[#5b5fef]">02</span>
+                <span>ADDR</span>
+              </div>
+              <div
+                className={`py-1 px-0.5 border-b-3 transition-all flex items-center justify-center gap-1 ${
+                  checkoutStep === 'payment'
+                    ? 'border-[#5b5fef] text-white bg-[#5b5fef]/20 font-black'
+                    : 'border-gray-800 text-gray-400'
+                }`}
+              >
+                <span className="text-[#5b5fef]">03</span>
+                <span>PAY</span>
+              </div>
+              <div
+                className={`py-1 px-0.5 border-b-3 transition-all flex items-center justify-center gap-1 ${
+                  checkoutStep === 'success'
+                    ? 'border-emerald-400 text-emerald-400 bg-emerald-500/20 font-black'
+                    : 'border-gray-800 text-gray-400'
+                }`}
+              >
+                <span className="text-emerald-400">04</span>
+                <span>DONE</span>
+              </div>
+            </div>
           </div>
 
-          {/* Checkout Steps Progress Bar */}
-          {checkoutStep !== 'success' && cartItems.length > 0 && (
-            <div className="bg-gray-100 border-b-2 border-black px-4 py-2 flex items-center justify-between text-[11px] font-bold">
-              <span
-                className={`cursor-pointer ${
-                  checkoutStep === 'cart' ? 'text-[#5b5fef] font-black underline' : 'text-gray-500'
-                }`}
-                onClick={() => setCheckoutStep('cart')}
-              >
-                1. CART
-              </span>
-              <span>&rarr;</span>
-              <span
-                className={`cursor-pointer ${
-                  checkoutStep === 'address' ? 'text-[#5b5fef] font-black underline' : 'text-gray-500'
-                }`}
-                onClick={() => setCheckoutStep('address')}
-              >
-                2. SHIPPING
-              </span>
-              <span>&rarr;</span>
-              <span
-                className={`cursor-pointer ${
-                  checkoutStep === 'payment' ? 'text-[#5b5fef] font-black underline' : 'text-gray-500'
-                }`}
-                onClick={() => {
-                  if (shippingAddress) setCheckoutStep('payment');
-                }}
-              >
-                3. PAYMENT
-              </span>
-            </div>
-          )}
+          {/* DRAWER BODY (SCROLLABLE AREA) */}
+          <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-4 bg-gray-50 dark:bg-gray-900 overscroll-contain">
+            {/* STEP 1: CART ITEMS VIEW */}
+            {checkoutStep === 'cart' && (
+              <>
+                {/* FREE SHIPPING PROGRESS BAR */}
+                <div className="bg-white dark:bg-gray-800 border-2 border-black dark:border-gray-700 p-3 shadow-[3px_3px_0_0_#000] dark:shadow-[3px_3px_0_0_#333] space-y-2">
+                  <div className="flex justify-between items-center text-xs font-bold">
+                    <span className="flex items-center gap-1.5 text-black dark:text-white">
+                      <span>🚚</span> EXPRESS SHIPPING
+                    </span>
+                    <span className="text-[#5b5fef] dark:text-purple-400 font-black text-[11px]">
+                      {isFreeShipping ? 'FREE UNLOCKED! ⚡' : `$${subtotal.toFixed(2)} / $${freeThreshold}`}
+                    </span>
+                  </div>
 
-          {/* STEP 1: CART ITEMS REVIEW */}
-          {checkoutStep === 'cart' && (
-            <>
-              {/* Shipping Address Quick Bar */}
-              {cartItems.length > 0 && (
-                <div className="bg-amber-50 border-b-2 border-black p-3 text-xs flex justify-between items-center">
-                  <div className="flex items-center gap-1.5 overflow-hidden">
-                    <IoLocationOutline size={16} className="text-[#5b5fef] shrink-0" />
-                    {shippingAddress ? (
-                      <p className="truncate font-bold text-[11px]">
-                        Ship to: <span className="underline">{shippingAddress.fullName}</span> ({shippingAddress.street})
-                      </p>
-                    ) : (
-                      <p className="text-amber-800 font-bold text-[11px]">
-                        ⚠️ No shipping address saved
-                      </p>
-                    )}
+                  <div className="w-full bg-gray-200 dark:bg-gray-700 h-2.5 border border-black dark:border-gray-600 p-0.5 overflow-hidden">
+                    <div
+                      className="bg-gradient-to-r from-[#5b5fef] to-purple-500 h-full transition-all duration-500"
+                      style={{ width: `${shippingProgress}%` }}
+                    />
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {shippingAddress && (
-                      <button
-                        onClick={handleDeleteAddress}
-                        className="text-[10px] text-red-600 font-bold hover:text-red-800 flex items-center gap-0.5 cursor-pointer"
-                        title="Delete Address"
-                      >
-                        <IoTrashOutline size={12} />
-                        DELETE
-                      </button>
-                    )}
-                    <button
-                      onClick={() => setCheckoutStep('address')}
-                      className="text-[10px] font-bold underline hover:text-[#5b5fef] cursor-pointer flex items-center gap-1"
-                    >
-                      <IoPencil size={11} />
-                      {shippingAddress ? 'EDIT' : '+ ADD'}
-                    </button>
-                  </div>
+
+                  <p className="text-[10px] text-gray-600 dark:text-gray-400 font-bold">
+                    {isFreeShipping
+                      ? '✓ You qualify for complimentary priority express delivery!'
+                      : `Add $${(freeThreshold - subtotal).toFixed(2)} more to unlock FREE Express Shipping.`}
+                  </p>
                 </div>
-              )}
 
-              {/* Cart Items List */}
-              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 sm:space-y-4">
+                {/* EMPTY CART STATE */}
                 {cartItems.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-center space-y-4 text-gray-500">
-                    <p className="text-base sm:text-lg font-black text-black">YOUR CART IS EMPTY</p>
-                    <p className="text-xs max-w-xs">
-                      Explore the Archive Shop and add tactical footwear, jackets, or accessories to your cart!
-                    </p>
+                  <div className="py-12 sm:py-16 text-center space-y-4 px-2">
+                    <div className="w-16 h-16 bg-gray-200 dark:bg-gray-800 border-2 border-black dark:border-gray-700 mx-auto flex items-center justify-center text-3xl text-black dark:text-white shadow-[3px_3px_0_0_#000]">
+                      <IoBagHandleOutline />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="font-black text-base sm:text-lg">YOUR BAG IS CURRENTLY EMPTY</p>
+                      <p className="text-xs font-bold text-gray-500 dark:text-gray-400 max-w-xs mx-auto">
+                        Explore our tactical cyberwear drops & gear up your inventory.
+                      </p>
+                    </div>
                     <button
                       onClick={() => {
                         onClose();
                         navigate('/shop');
                       }}
-                      className="bg-[#5b5fef] text-white font-bold text-xs px-6 py-3 border-2 border-black shadow-[4px_4px_0_0_#000] cursor-pointer"
+                      className="w-full bg-[#5b5fef] text-white px-6 py-3.5 font-black text-xs border-2 border-black shadow-[4px_4px_0_0_#000] hover:bg-black dark:hover:bg-purple-600 transition-all cursor-pointer"
                     >
-                      BROWSE SHOP
+                      EXPLORE STORE CATALOG &rarr;
                     </button>
                   </div>
                 ) : (
-                  cartItems.map((item) => {
-                    const itemId = item.id !== undefined ? item.id : item.name;
-                    const priceNum =
-                      typeof item.price === 'number'
-                        ? item.price
-                        : parseFloat(String(item.price).replace(/[^0-9.]/g, '')) || 0;
-                    return (
-                      <div
-                        key={itemId}
-                        className="border-3 border-black p-2.5 sm:p-3 flex gap-2.5 sm:gap-3 bg-gray-50 relative shadow-[4px_4px_0_0_#000]"
+                  /* CART ITEM LIST */
+                  <div className="space-y-3">
+                    <div className="flex justify-between items-center text-xs font-black text-gray-600 dark:text-gray-400 border-b-2 border-gray-300 dark:border-gray-800 pb-1.5">
+                      <span>ITEMS IN BAG ({totalItemCount})</span>
+                      <button
+                        onClick={() => clearCart()}
+                        className="text-red-600 dark:text-red-400 hover:underline cursor-pointer text-[11px] font-black"
                       >
-                        <img
-                          src={item.img}
-                          alt={item.name}
-                          className="w-16 h-16 sm:w-20 sm:h-20 object-cover border-2 border-black shrink-0"
-                        />
+                        CLEAR ALL
+                      </button>
+                    </div>
 
-                        <div className="flex-1 flex flex-col justify-between overflow-hidden">
-                          <div className="flex justify-between items-start gap-1">
-                            <div className="overflow-hidden">
-                              <span className="text-[9px] font-bold text-[#5b5fef]">
-                                {item.category || 'ITEM'}
+                    {cartItems.map((item) => {
+                      const itemPrice =
+                        typeof item.price === 'number'
+                          ? item.price
+                          : parseFloat(String(item.price).replace(/[^0-9.]/g, '')) || 0;
+                      const itemTotal = itemPrice * (item.quantity || 1);
+                      const itemKey = item.id !== undefined ? item.id : item.name;
+
+                      return (
+                        <div
+                          key={itemKey}
+                          className="bg-white dark:bg-gray-800 border-2 border-black dark:border-gray-700 p-3 shadow-[4px_4px_0_0_#000] dark:shadow-[4px_4px_0_0_#333] flex gap-3 items-center relative"
+                        >
+                          <img
+                            src={item.img}
+                            alt={item.name}
+                            className="w-16 h-16 sm:w-20 sm:h-20 object-cover border-2 border-black dark:border-gray-600 shrink-0 bg-gray-100 dark:bg-gray-900"
+                          />
+
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[9px] font-black bg-[#5b5fef] text-white px-1.5 py-0.5 tracking-wider uppercase">
+                                {item.category || 'GEAR'}
                               </span>
-                              <h4 className="font-black text-xs leading-tight truncate">
-                                {item.name}
-                              </h4>
+                              <span className="text-xs font-black text-[#5b5fef] dark:text-purple-400">
+                                ${itemTotal.toFixed(2)}
+                              </span>
                             </div>
+
+                            <p className="font-black text-xs sm:text-sm truncate leading-tight text-black dark:text-white">
+                              {item.name}
+                            </p>
+
+                            <p className="text-[11px] font-bold text-gray-500 dark:text-gray-400">
+                              Unit Price: ${itemPrice.toFixed(2)}
+                            </p>
+
+                            {/* MOBILE-OPTIMIZED QUANTITY STEPPER */}
+                            <div className="flex items-center justify-between pt-1">
+                              <div className="flex items-center border-2 border-black dark:border-gray-600 bg-gray-100 dark:bg-gray-900">
+                                <button
+                                  onClick={() => handleQtyChange(itemKey, -1)}
+                                  className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center hover:bg-gray-300 dark:hover:bg-gray-700 text-xs font-black text-black dark:text-white cursor-pointer active:scale-95"
+                                  aria-label="Decrease quantity"
+                                >
+                                  <IoRemove size={14} />
+                                </button>
+                                <span className="px-2.5 text-xs font-black text-black dark:text-white min-w-[20px] text-center">
+                                  {item.quantity || 1}
+                                </span>
+                                <button
+                                  onClick={() => handleQtyChange(itemKey, 1)}
+                                  className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center hover:bg-gray-300 dark:hover:bg-gray-700 text-xs font-black text-black dark:text-white cursor-pointer active:scale-95"
+                                  aria-label="Increase quantity"
+                                >
+                                  <IoAdd size={14} />
+                                </button>
+                              </div>
+
+                              <button
+                                onClick={() => handleRemoveItem(itemKey)}
+                                className="p-1.5 text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 border border-transparent hover:border-red-500 transition-colors cursor-pointer"
+                                title="Remove item"
+                                aria-label="Remove item"
+                              >
+                                <IoTrashOutline size={18} />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* PROMO CODE SECTION */}
+                    <div className="bg-white dark:bg-gray-800 border-2 border-black dark:border-gray-700 p-3 shadow-[3px_3px_0_0_#000] dark:shadow-[3px_3px_0_0_#333] space-y-2 mt-4">
+                      <div className="flex items-center justify-between text-xs font-black">
+                        <span className="flex items-center gap-1.5">
+                          <IoPricetagOutline className="text-[#5b5fef]" /> PROMO CODE
+                        </span>
+                        {appliedPromo && (
+                          <button
+                            onClick={handleRemovePromo}
+                            className="text-[10px] text-red-600 dark:text-red-400 hover:underline cursor-pointer font-black"
+                          >
+                            REMOVE
+                          </button>
+                        )}
+                      </div>
+
+                      {appliedPromo ? (
+                        <div className="bg-emerald-50 dark:bg-emerald-950/60 border-2 border-emerald-500 p-2.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 flex justify-between items-center">
+                          <span>✓ {appliedPromo.promo.code}: {appliedPromo.promo.description}</span>
+                          <span className="font-black text-sm">-${discountAmount.toFixed(2)}</span>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              placeholder="PROMO CODE (e.g. NEO10)"
+                              value={promoInput}
+                              onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                              className="flex-1 border-2 border-black dark:border-gray-600 p-2 text-xs font-bold uppercase outline-none bg-gray-50 dark:bg-gray-900 text-black dark:text-white focus:border-[#5b5fef]"
+                            />
                             <button
-                              onClick={() => removeFromCart(itemId)}
-                              className="text-gray-400 hover:text-red-600 transition-colors p-1 cursor-pointer shrink-0"
-                              title="Remove item"
+                              onClick={() => handleApplyPromo()}
+                              className="bg-black dark:bg-purple-600 text-white px-3.5 py-2 text-xs font-black hover:bg-[#5b5fef] transition-colors cursor-pointer border border-black"
                             >
-                              <IoTrashOutline size={16} />
+                              APPLY
                             </button>
                           </div>
 
-                          <div className="flex justify-between items-center mt-2 pt-2 border-t border-gray-300">
-                            <span className="font-black text-xs sm:text-sm">
-                              ${(priceNum * (item.quantity || 1)).toFixed(2)}
-                            </span>
+                          {promoError && (
+                            <p className="text-[10px] font-black text-red-600 dark:text-red-400">{promoError}</p>
+                          )}
 
-                            {/* Quantity selector */}
-                            <div className="flex items-center border-2 border-black bg-white">
+                          {/* PROMO SUGGESTIONS PILLS */}
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            <span className="text-[9px] font-black text-gray-500 dark:text-gray-400">TAP TO APPLY:</span>
+                            {[
+                              { code: 'NEO10', label: '10% OFF' },
+                              { code: 'CYBER20', label: '20% OFF' },
+                              { code: 'FREESHIP', label: 'FREE SHIP' },
+                            ].map((p) => (
                               <button
-                                onClick={() =>
-                                  updateCartQuantity(itemId, (item.quantity || 1) - 1)
-                                }
-                                className="px-2 py-0.5 font-bold hover:bg-gray-200 text-xs cursor-pointer border-r border-black"
+                                key={p.code}
+                                onClick={() => {
+                                  setPromoInput(p.code);
+                                  handleApplyPromo(p.code);
+                                }}
+                                className="text-[10px] font-black bg-gray-100 dark:bg-gray-700 border border-black dark:border-gray-600 text-black dark:text-white px-2 py-1 hover:bg-[#5b5fef] hover:text-white active:scale-95 transition-all cursor-pointer shadow-[1px_1px_0_0_#000]"
                               >
-                                -
+                                {p.code} ({p.label})
                               </button>
-                              <span className="px-2 py-0.5 text-xs font-black">
-                                {item.quantity || 1}
-                              </span>
-                              <button
-                                onClick={() =>
-                                  updateCartQuantity(itemId, (item.quantity || 1) + 1)
-                                }
-                                className="px-2 py-0.5 font-bold hover:bg-gray-200 text-xs cursor-pointer border-l border-black"
-                              >
-                                +
-                              </button>
-                            </div>
+                            ))}
                           </div>
                         </div>
-                      </div>
-                    );
-                  })
+                      )}
+                    </div>
+                  </div>
                 )}
-              </div>
+              </>
+            )}
 
-              {/* Footer Summary */}
-              {cartItems.length > 0 && (
-                <div className="p-4 sm:p-6 border-t-4 border-black bg-gray-100 space-y-3 sm:space-y-4">
-                  <div className="space-y-1 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-gray-600">SUBTOTAL</span>
-                      <span className="font-bold">${total.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-600">ESTIMATED SHIPPING</span>
-                      <span className="font-bold text-emerald-600">FREE</span>
-                    </div>
-                    <div className="flex justify-between text-sm sm:text-base font-black border-t-2 border-black border-dashed pt-2 mt-2">
-                      <span>TOTAL</span>
-                      <span>${total.toFixed(2)}</span>
-                    </div>
-                  </div>
+            {/* STEP 2: SHIPPING ADDRESS VIEW */}
+            {checkoutStep === 'address' && (
+              <div className="space-y-4">
+                <div className="bg-white dark:bg-gray-800 border-2 border-black dark:border-gray-700 p-4 shadow-[4px_4px_0_0_#000] dark:shadow-[4px_4px_0_0_#333] space-y-3">
+                  <h3 className="font-black text-sm flex items-center gap-2 border-b-2 border-black dark:border-gray-700 pb-2">
+                    <IoLocationOutline size={18} className="text-[#5b5fef]" /> ENTER SHIPPING ADDRESS
+                  </h3>
 
-                  <button
-                    onClick={handleProceedToCheckout}
-                    className="w-full bg-[#5b5fef] text-white font-black py-3 border-3 border-black shadow-[4px_4px_0_0_#000] hover:shadow-[2px_2px_0_0_#000] hover:translate-x-0.5 hover:translate-y-0.5 active:shadow-none active:translate-x-1 active:translate-y-1 transition-all cursor-pointer text-xs sm:text-sm uppercase"
-                  >
-                    PROCEED TO CHECKOUT (${total.toFixed(2)}) &rarr;
-                  </button>
-
-                  <div className="flex justify-between items-center text-[11px] sm:text-xs pt-1">
-                    <button
-                      onClick={() => clearCart()}
-                      className="text-red-600 font-bold underline hover:no-underline cursor-pointer"
-                    >
-                      Clear Cart
-                    </button>
-                    <button
-                      onClick={onClose}
-                      className="font-bold underline hover:no-underline cursor-pointer"
-                    >
-                      Continue Shopping &rarr;
-                    </button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {/* STEP 2: SHIPPING ADDRESS FORM */}
-          {checkoutStep === 'address' && (
-            <div className="p-4 sm:p-6 flex-1 overflow-y-auto space-y-4 bg-gray-50">
-              <div className="border-3 border-black p-4 bg-white shadow-[4px_4px_0_0_#000]">
-                <div className="flex justify-between items-center mb-3">
-                  <div className="flex items-center gap-2 text-[#5b5fef]">
-                    <IoLocationOutline size={22} />
-                    <h3 className="font-black text-sm uppercase">SHIPPING ADDRESS</h3>
-                  </div>
-                  {shippingAddress && (
-                    <button
-                      onClick={handleDeleteAddress}
-                      className="text-[11px] font-bold text-red-600 hover:text-red-800 flex items-center gap-1 border border-red-200 bg-red-50 p-1 cursor-pointer"
-                    >
-                      <IoTrashOutline size={14} /> DELETE ADDRESS
-                    </button>
-                  )}
-                </div>
-
-                <form onSubmit={handleSaveAddress} className="space-y-3 text-xs">
-                  <div>
-                    <label className="block text-[10px] font-bold mb-1">FULL NAME *</label>
-                    <input
-                      type="text"
-                      placeholder="Jane Doe"
-                      value={addressForm.fullName}
-                      onChange={(e) => setAddressForm({ ...addressForm, fullName: e.target.value })}
-                      className="w-full border-2 border-black p-2 outline-none bg-white font-mono"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold mb-1">PHONE NUMBER</label>
-                    <input
-                      type="text"
-                      placeholder="+1 (555) 000-0000"
-                      value={addressForm.phone}
-                      onChange={(e) => setAddressForm({ ...addressForm, phone: e.target.value })}
-                      className="w-full border-2 border-black p-2 outline-none bg-white font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold mb-1">STREET ADDRESS *</label>
-                    <input
-                      type="text"
-                      placeholder="123 Main St, Apt 4B"
-                      value={addressForm.street}
-                      onChange={(e) => setAddressForm({ ...addressForm, street: e.target.value })}
-                      className="w-full border-2 border-black p-2 outline-none bg-white font-mono"
-                      required
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <form onSubmit={handleSaveAddressForm} className="space-y-3 text-xs font-bold">
                     <div>
-                      <label className="block text-[10px] font-bold mb-1">CITY *</label>
+                      <label className="block mb-1 text-gray-700 dark:text-gray-300">FULL NAME *</label>
                       <input
                         type="text"
-                        placeholder="New York"
-                        value={addressForm.city}
-                        onChange={(e) => setAddressForm({ ...addressForm, city: e.target.value })}
-                        className="w-full border-2 border-black p-2 outline-none bg-white font-mono"
                         required
+                        value={addressForm.fullName}
+                        onChange={(e) =>
+                          setAddressForm({ ...addressForm, fullName: e.target.value })
+                        }
+                        className="w-full border-2 border-black dark:border-gray-600 p-2.5 outline-none bg-gray-50 dark:bg-gray-900 text-black dark:text-white focus:border-[#5b5fef]"
+                        placeholder="Alex Vance"
                       />
                     </div>
+
                     <div>
-                      <label className="block text-[10px] font-bold mb-1">POSTAL CODE</label>
+                      <label className="block mb-1 text-gray-700 dark:text-gray-300">PHONE NUMBER *</label>
+                      <input
+                        type="tel"
+                        required
+                        value={addressForm.phone}
+                        onChange={(e) => setAddressForm({ ...addressForm, phone: e.target.value })}
+                        className="w-full border-2 border-black dark:border-gray-600 p-2.5 outline-none bg-gray-50 dark:bg-gray-900 text-black dark:text-white focus:border-[#5b5fef]"
+                        placeholder="+1 (555) 019-2831"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block mb-1 text-gray-700 dark:text-gray-300">STREET ADDRESS *</label>
                       <input
                         type="text"
-                        placeholder="10001"
-                        value={addressForm.postalCode}
-                        onChange={(e) => setAddressForm({ ...addressForm, postalCode: e.target.value })}
-                        className="w-full border-2 border-black p-2 outline-none bg-white font-mono"
+                        required
+                        value={addressForm.street}
+                        onChange={(e) => setAddressForm({ ...addressForm, street: e.target.value })}
+                        className="w-full border-2 border-black dark:border-gray-600 p-2.5 outline-none bg-gray-50 dark:bg-gray-900 text-black dark:text-white focus:border-[#5b5fef]"
+                        placeholder="104 Tech Boulevard, Sector 7"
                       />
                     </div>
-                  </div>
 
-                  <div className="flex gap-2 pt-3">
-                    <button
-                      type="button"
-                      onClick={() => setCheckoutStep('cart')}
-                      className="flex-1 bg-white text-black font-bold py-2.5 border-2 border-black cursor-pointer text-xs"
-                    >
-                      BACK TO CART
-                    </button>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block mb-1 text-gray-700 dark:text-gray-300">CITY *</label>
+                        <input
+                          type="text"
+                          required
+                          value={addressForm.city}
+                          onChange={(e) =>
+                            setAddressForm({ ...addressForm, city: e.target.value })
+                          }
+                          className="w-full border-2 border-black dark:border-gray-600 p-2.5 outline-none bg-gray-50 dark:bg-gray-900 text-black dark:text-white focus:border-[#5b5fef]"
+                          placeholder="Neo Tokyo"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block mb-1 text-gray-700 dark:text-gray-300">POSTAL CODE</label>
+                        <input
+                          type="text"
+                          value={addressForm.postalCode}
+                          onChange={(e) =>
+                            setAddressForm({ ...addressForm, postalCode: e.target.value })
+                          }
+                          className="w-full border-2 border-black dark:border-gray-600 p-2.5 outline-none bg-gray-50 dark:bg-gray-900 text-black dark:text-white focus:border-[#5b5fef]"
+                          placeholder="90210"
+                        />
+                      </div>
+                    </div>
+
                     <button
                       type="submit"
-                      className="flex-1 bg-[#5b5fef] text-[#ffffff] font-black py-2.5 border-2 border-black shadow-[3px_3px_0_0_#000] cursor-pointer text-xs uppercase"
+                      className="w-full bg-[#5b5fef] text-white p-3.5 font-black text-xs border-2 border-black shadow-[4px_4px_0_0_#000] hover:bg-black dark:hover:bg-purple-600 transition-all cursor-pointer mt-2 flex items-center justify-center gap-2"
                     >
-                      SAVE & CONTINUE &rarr;
+                      PROCEED TO PAYMENT <IoArrowForward size={16} />
+                    </button>
+                  </form>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 3: PAYMENT METHOD VIEW */}
+            {checkoutStep === 'payment' && (
+              <div className="space-y-4">
+                {/* Shipping Summary Box */}
+                <div className="bg-white dark:bg-gray-800 border-2 border-black dark:border-gray-700 p-3 shadow-[3px_3px_0_0_#000] dark:shadow-[3px_3px_0_0_#333] space-y-1 text-xs">
+                  <div className="flex justify-between font-black border-b border-gray-200 dark:border-gray-700 pb-1">
+                    <span className="flex items-center gap-1">
+                      <IoLocationOutline className="text-[#5b5fef]" /> DELIVERING TO:
+                    </span>
+                    <button
+                      onClick={() => setCheckoutStep('address')}
+                      className="text-[#5b5fef] dark:text-purple-400 hover:underline cursor-pointer text-[10px] font-black"
+                    >
+                      EDIT ADDRESS
                     </button>
                   </div>
-                </form>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 3: PAYMENT GATEWAY SELECTION */}
-          {checkoutStep === 'payment' && (
-            <div className="p-4 sm:p-6 flex-1 overflow-y-auto space-y-4 bg-gray-50">
-              {/* Delivery Destination Summary */}
-              <div className="border-2 border-black p-3 bg-white flex justify-between items-center text-xs">
-                <div className="overflow-hidden">
-                  <p className="text-[10px] font-bold text-gray-500">DELIVERING TO</p>
-                  <p className="font-black truncate">
-                    {shippingAddress?.fullName} ({shippingAddress?.street}, {shippingAddress?.city})
-                  </p>
-                </div>
-                <button
-                  onClick={() => setCheckoutStep('address')}
-                  className="text-[10px] font-bold underline text-[#5b5fef] cursor-pointer shrink-0 ml-2"
-                >
-                  CHANGE
-                </button>
-              </div>
-
-              {/* Payment Methods Selection */}
-              <div className="space-y-3">
-                <p className="text-xs font-black uppercase text-gray-700">SELECT PAYMENT METHOD</p>
-
-                {/* COD Option */}
-                <div
-                  onClick={() => setPaymentMethod('cod')}
-                  className={`border-3 border-black p-3.5 flex items-center justify-between cursor-pointer transition-all ${
-                    paymentMethod === 'cod'
-                      ? 'bg-emerald-50 border-emerald-600 shadow-[4px_4px_0_0_#059669]'
-                      : 'bg-white hover:bg-gray-100'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-emerald-500 text-white rounded-full flex items-center justify-center border-2 border-black shrink-0">
-                      <IoCashOutline size={22} />
-                    </div>
-                    <div>
-                      <h4 className="font-black text-xs">CASH ON DELIVERY (COD)</h4>
-                      <p className="text-[10px] text-gray-600 font-bold">Pay in cash when order arrives</p>
-                    </div>
-                  </div>
-                  <input
-                    type="radio"
-                    name="payment"
-                    checked={paymentMethod === 'cod'}
-                    onChange={() => setPaymentMethod('cod')}
-                    className="w-4 h-4 accent-emerald-600 cursor-pointer"
-                  />
+                  <p className="font-black text-black dark:text-white">{shippingAddress?.fullName || addressForm.fullName}</p>
+                  <p className="text-gray-600 dark:text-gray-400">{shippingAddress?.street || addressForm.street}</p>
+                  <p className="text-gray-600 dark:text-gray-400">{shippingAddress?.city || addressForm.city}</p>
                 </div>
 
-                {/* Credit Card Option */}
-                <div
-                  onClick={() => setPaymentMethod('card')}
-                  className={`border-3 border-black p-3.5 flex items-center justify-between cursor-pointer transition-all ${
-                    paymentMethod === 'card'
-                      ? 'bg-indigo-50 border-[#5b5fef] shadow-[4px_4px_0_0_#5b5fef]'
-                      : 'bg-white hover:bg-gray-100'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-[#5b5fef] text-white rounded-full flex items-center justify-center border-2 border-black shrink-0">
-                      <IoCardOutline size={22} />
-                    </div>
-                    <div>
-                      <h4 className="font-black text-xs">CREDIT / DEBIT CARD</h4>
-                      <p className="text-[10px] text-gray-600 font-bold">Visa, Mastercard, AMEX</p>
-                    </div>
-                  </div>
-                  <input
-                    type="radio"
-                    name="payment"
-                    checked={paymentMethod === 'card'}
-                    onChange={() => setPaymentMethod('card')}
-                    className="w-4 h-4 accent-[#5b5fef] cursor-pointer"
-                  />
-                </div>
+                {/* PAYMENT METHOD SELECTOR */}
+                <div className="bg-white dark:bg-gray-800 border-2 border-black dark:border-gray-700 p-3.5 sm:p-4 shadow-[4px_4px_0_0_#000] dark:shadow-[4px_4px_0_0_#333] space-y-3">
+                  <h3 className="font-black text-xs sm:text-sm border-b-2 border-black dark:border-gray-700 pb-2 flex items-center gap-1.5">
+                    <IoCardOutline className="text-[#5b5fef]" /> SELECT PAYMENT METHOD
+                  </h3>
 
-                {/* Bank QR Option */}
-                <div
-                  onClick={() => setPaymentMethod('qr')}
-                  className={`border-3 border-black p-3.5 flex items-center justify-between cursor-pointer transition-all ${
-                    paymentMethod === 'qr'
-                      ? 'bg-amber-50 border-amber-600 shadow-[4px_4px_0_0_#d97706]'
-                      : 'bg-white hover:bg-gray-100'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-amber-500 text-white rounded-full flex items-center justify-center border-2 border-black shrink-0">
-                      <IoQrCodeOutline size={22} />
-                    </div>
-                    <div>
-                      <h4 className="font-black text-xs">BANK TRANSFER / KHQR</h4>
-                      <p className="text-[10px] text-gray-600 font-bold">Instant mobile app QR scan</p>
-                    </div>
-                  </div>
-                  <input
-                    type="radio"
-                    name="payment"
-                    checked={paymentMethod === 'qr'}
-                    onChange={() => setPaymentMethod('qr')}
-                    className="w-4 h-4 accent-amber-600 cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              {/* Dynamic Payment Method Form */}
-              <form onSubmit={handleFinalPaymentSubmit} className="space-y-4 pt-2">
-                {paymentMethod === 'card' && (
-                  <div className="border-3 border-black p-4 bg-white shadow-[4px_4px_0_0_#000] space-y-3">
-                    {/* Visual Card Preview */}
-                    <div className="bg-gradient-to-tr from-gray-900 via-black to-slate-800 text-white p-4 border-2 border-black shadow-[4px_4px_0_0_#5b5fef] space-y-3 font-mono">
-                      <div className="flex justify-between items-center">
-                        <span className="text-[10px] font-black tracking-widest text-[#5b5fef]">NEO-CARD</span>
-                        <IoCardOutline size={24} />
-                      </div>
-                      <p className="text-base font-black tracking-wider py-1">
-                        {cardDetails.number || '•••• •••• •••• ••••'}
-                      </p>
-                      <div className="flex justify-between items-end text-[10px]">
+                  <div className="space-y-2.5">
+                    {/* Option 1: Cash on Delivery */}
+                    <div
+                      onClick={() => setPaymentMethod('cod')}
+                      className={`p-3 border-2 border-black dark:border-gray-700 flex items-center justify-between cursor-pointer transition-all ${
+                        paymentMethod === 'cod'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-600 shadow-[3px_3px_0_0_#000]'
+                          : 'bg-gray-50 dark:bg-gray-900 hover:bg-gray-100 dark:hover:bg-gray-800'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <IoCashOutline size={22} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
                         <div>
-                          <p className="opacity-60 text-[8px]">CARD HOLDER</p>
-                          <p className="font-bold uppercase">{cardDetails.name || 'YOUR NAME'}</p>
-                        </div>
-                        <div>
-                          <p className="opacity-60 text-[8px]">EXPIRES</p>
-                          <p className="font-bold">{cardDetails.expiry || 'MM/YY'}</p>
+                          <p className="font-black text-xs">CASH ON DELIVERY (COD)</p>
+                          <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400">
+                            Pay in cash upon physical item delivery.
+                          </p>
                         </div>
                       </div>
+                      <input
+                        type="radio"
+                        checked={paymentMethod === 'cod'}
+                        onChange={() => setPaymentMethod('cod')}
+                        className="accent-[#5b5fef]"
+                      />
                     </div>
 
-                    <div className="space-y-2 text-xs pt-1">
-                      <div>
-                        <label className="block text-[10px] font-bold mb-1">CARD NUMBER *</label>
+                    {/* Option 2: Credit / Debit Card */}
+                    <div
+                      onClick={() => setPaymentMethod('card')}
+                      className={`p-3 border-2 border-black dark:border-gray-700 space-y-3 cursor-pointer transition-all ${
+                        paymentMethod === 'card'
+                          ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-600 shadow-[3px_3px_0_0_#000]'
+                          : 'bg-gray-50 dark:bg-gray-900 hover:bg-gray-100 dark:hover:bg-gray-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <IoCardOutline size={22} className="text-blue-600 dark:text-blue-400 shrink-0" />
+                          <div>
+                            <p className="font-black text-xs">CREDIT / DEBIT CARD</p>
+                            <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400">
+                              Instant 256-bit SSL encrypted card checkout.
+                            </p>
+                          </div>
+                        </div>
                         <input
-                          type="text"
-                          placeholder="4242 4242 4242 4242"
-                          value={cardDetails.number}
-                          onChange={handleCardNumberChange}
-                          className="w-full border-2 border-black p-2 outline-none font-mono text-xs"
-                          required
+                          type="radio"
+                          checked={paymentMethod === 'card'}
+                          onChange={() => setPaymentMethod('card')}
+                          className="accent-[#5b5fef]"
                         />
                       </div>
-                      <div>
-                        <label className="block text-[10px] font-bold mb-1">CARDHOLDER NAME *</label>
-                        <input
-                          type="text"
-                          placeholder="JANE DOE"
-                          value={cardDetails.name}
-                          onChange={(e) => setCardDetails({ ...cardDetails, name: e.target.value })}
-                          className="w-full border-2 border-black p-2 outline-none font-mono text-xs uppercase"
-                          required
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[10px] font-bold mb-1">EXPIRY DATE *</label>
+
+                      {paymentMethod === 'card' && (
+                        <div className="pt-2 border-t border-gray-300 dark:border-gray-700 space-y-2 text-xs font-bold">
                           <input
                             type="text"
-                            placeholder="MM/YY"
-                            value={cardDetails.expiry}
-                            onChange={handleExpiryChange}
-                            className="w-full border-2 border-black p-2 outline-none font-mono text-xs"
-                            required
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-bold mb-1">CVV / CVC *</label>
-                          <input
-                            type="password"
-                            maxLength={4}
-                            placeholder="123"
-                            value={cardDetails.cvv}
+                            placeholder="CARD NUMBER (4242 4242 4242 4242)"
+                            value={cardDetails.number}
                             onChange={(e) =>
-                              setCardDetails({ ...cardDetails, cvv: e.target.value.replace(/\D/g, '') })
+                              setCardDetails({ ...cardDetails, number: e.target.value })
                             }
-                            className="w-full border-2 border-black p-2 outline-none font-mono text-xs"
-                            required
+                            className="w-full border-2 border-black dark:border-gray-600 p-2 bg-white dark:bg-gray-900 text-black dark:text-white"
                           />
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              placeholder="EXPIRY (MM/YY)"
+                              value={cardDetails.expiry}
+                              onChange={(e) =>
+                                setCardDetails({ ...cardDetails, expiry: e.target.value })
+                              }
+                              className="w-full border-2 border-black dark:border-gray-600 p-2 bg-white dark:bg-gray-900 text-black dark:text-white"
+                            />
+                            <input
+                              type="password"
+                              placeholder="CVV (123)"
+                              maxLength={4}
+                              value={cardDetails.cvv}
+                              onChange={(e) =>
+                                setCardDetails({ ...cardDetails, cvv: e.target.value })
+                              }
+                              className="w-full border-2 border-black dark:border-gray-600 p-2 bg-white dark:bg-gray-900 text-black dark:text-white"
+                            />
+                          </div>
                         </div>
+                      )}
+                    </div>
+
+                    {/* Option 3: CyberPay QR Scan */}
+                    <div
+                      onClick={() => setPaymentMethod('qr')}
+                      className={`p-3 border-2 border-black dark:border-gray-700 space-y-3 cursor-pointer transition-all ${
+                        paymentMethod === 'qr'
+                          ? 'bg-purple-50 dark:bg-purple-950/60 border-purple-600 shadow-[3px_3px_0_0_#000]'
+                          : 'bg-gray-50 dark:bg-gray-900 hover:bg-gray-100 dark:hover:bg-gray-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <IoQrCodeOutline size={22} className="text-purple-600 dark:text-purple-400 shrink-0" />
+                          <div>
+                            <p className="font-black text-xs">CYBERPAY QR SCAN</p>
+                            <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400">
+                              Instant QR code payment via mobile banking or crypto wallet.
+                            </p>
+                          </div>
+                        </div>
+                        <input
+                          type="radio"
+                          checked={paymentMethod === 'qr'}
+                          onChange={() => setPaymentMethod('qr')}
+                          className="accent-[#5b5fef]"
+                        />
                       </div>
+
+                      {/* DISPLAY INTERACTIVE QR CODE SCAN GRAPHIC */}
+                      {paymentMethod === 'qr' && (
+                        <div className="pt-3 border-t-2 border-black dark:border-gray-700 bg-white dark:bg-gray-900 p-3.5 text-center space-y-2.5">
+                          <div className="inline-flex items-center gap-1 bg-purple-600 text-white text-[10px] font-black px-2.5 py-1 border border-black dark:border-white animate-pulse">
+                            <IoScanOutline size={14} /> SCAN TO PAY: ${grandTotal.toFixed(2)}
+                          </div>
+
+                          <div className="relative w-40 h-40 sm:w-44 sm:h-44 mx-auto border-4 border-black dark:border-gray-600 p-2 bg-white shadow-[4px_4px_0_0_#000]">
+                            <img
+                              src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=NEOSHOP-PAYMENT-${grandTotal.toFixed(2)}`}
+                              alt="Scan Payment QR Code"
+                              className="w-full h-full object-contain"
+                            />
+                          </div>
+
+                          <div className="text-[10px] font-bold text-gray-700 dark:text-gray-300 space-y-0.5 border-t border-gray-200 dark:border-gray-800 pt-2">
+                            <p className="font-black text-black dark:text-white">PAYEE: NEO-SHOP LOGISTICS CORP</p>
+                            <p className="text-gray-500 dark:text-gray-400">ACCOUNT: 008-294819-201 (KHQR / SWIFT)</p>
+                            <p className="text-[10px] text-purple-600 dark:text-purple-400 font-black pt-1">
+                              ✓ Open mobile banking app & scan QR code to complete transfer.
+                            </p>
+                          </div>
+                        </div>
+                      )}
                     </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 4: SUCCESS CONFIRMATION VIEW */}
+            {checkoutStep === 'success' && completedOrder && (
+              <div className="py-6 text-center space-y-4">
+                <div className="w-16 h-16 bg-emerald-500 text-white border-3 border-black dark:border-white mx-auto flex items-center justify-center text-3xl shadow-[4px_4px_0_0_#000]">
+                  <IoCheckmarkCircle />
+                </div>
+
+                <div className="space-y-1">
+                  <h3 className="font-black text-lg sm:text-xl">ORDER PLACED SUCCESSFULLY!</h3>
+                  <p className="text-xs font-bold text-gray-500 dark:text-gray-400">
+                    ORDER ID: <span className="text-black dark:text-white font-black">{completedOrder.id}</span>
+                  </p>
+                </div>
+
+                <div className="bg-white dark:bg-gray-800 border-2 border-black dark:border-gray-700 p-4 text-left text-xs space-y-2 font-bold shadow-[3px_3px_0_0_#000] dark:shadow-[3px_3px_0_0_#333]">
+                  <p className="text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700 pb-1 font-black">RECEIPT SUMMARY</p>
+                  <div className="flex justify-between">
+                    <span>CUSTOMER:</span>
+                    <span>{completedOrder.customer?.fullName}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>PAYMENT METHOD:</span>
+                    <span>{completedOrder.paymentMethod}</span>
+                  </div>
+                  <div className="flex justify-between text-base font-black text-[#5b5fef] dark:text-purple-400 border-t border-gray-200 dark:border-gray-700 pt-2">
+                    <span>TOTAL PAID:</span>
+                    <span>${completedOrder.total.toFixed(2)}</span>
+                  </div>
+                </div>
+
+                <div className="pt-2">
+                  <button
+                    onClick={() => {
+                      onClose();
+                      navigate('/shop');
+                    }}
+                    className="w-full bg-black dark:bg-purple-600 text-white p-3.5 font-black text-xs border-2 border-black dark:border-white shadow-[4px_4px_0_0_#000] hover:bg-[#5b5fef] transition-all cursor-pointer"
+                  >
+                    CONTINUE SHOPPING &rrarr;
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* STICKY DRAWER FOOTER / ORDER BREAKDOWN */}
+          {checkoutStep !== 'success' && cartItems.length > 0 && (
+            <div className="bg-white dark:bg-gray-950 border-t-4 border-black dark:border-gray-800 p-3.5 sm:p-4 space-y-3 shrink-0 shadow-[0_-5px_20px_rgba(0,0,0,0.1)]">
+              {/* ITEMIZED RECEIPT BREAKDOWN */}
+              <div className="space-y-1 text-xs font-bold">
+                <div className="flex justify-between text-gray-600 dark:text-gray-400">
+                  <span>SUBTOTAL</span>
+                  <span>${subtotal.toFixed(2)}</span>
+                </div>
+
+                {appliedPromo && (
+                  <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-black">
+                    <span>DISCOUNT ({appliedPromo.promo.code})</span>
+                    <span>-${discountAmount.toFixed(2)}</span>
                   </div>
                 )}
 
-                {paymentMethod === 'qr' && (
-                  <div className="border-3 border-black p-4 bg-white shadow-[4px_4px_0_0_#000] text-center space-y-3">
-                    <span className="bg-amber-100 text-amber-900 border border-amber-400 font-bold text-[10px] px-3 py-1 inline-block">
-                      SCAN QR TO PAY WITH YOUR BANK APP
-                    </span>
-                    <div className="w-44 h-44 bg-white border-3 border-black mx-auto p-2 flex flex-col items-center justify-center shadow-[4px_4px_0_0_#000]">
-                      {/* Stylized KHQR Display */}
-                      <div className="w-full h-full border-2 border-dashed border-black bg-gray-50 flex flex-col items-center justify-center p-2">
-                        <IoQrCodeOutline size={96} className="text-black" />
-                        <span className="text-[9px] font-black text-[#5b5fef] mt-1">KHQR / ABA PAY</span>
-                      </div>
-                    </div>
-                    <div className="text-xs font-bold space-y-0.5">
-                      <p>ACCOUNT NAME: <span className="font-black text-[#5b5fef]">NEO-SHOP ARCHIVE</span></p>
-                      <p>ACCOUNT NO: <span className="font-black">000 123 456</span></p>
-                      <p className="text-[11px] text-gray-500 pt-1">Total Due: <span className="font-black text-black">${total.toFixed(2)}</span></p>
-                    </div>
-                  </div>
-                )}
+                <div className="flex justify-between text-gray-600 dark:text-gray-400">
+                  <span>ESTIMATED TAX ({taxRate}%)</span>
+                  <span>${taxFee.toFixed(2)}</span>
+                </div>
 
-                {paymentMethod === 'cod' && (
-                  <div className="border-3 border-black p-4 bg-emerald-50 shadow-[4px_4px_0_0_#059669] space-y-2 text-xs">
-                    <div className="flex items-center gap-2 text-emerald-900 font-black">
-                      <IoShieldCheckmarkOutline size={20} />
-                      <span>CASH ON DELIVERY GUARANTEE</span>
-                    </div>
-                    <p className="text-emerald-800 leading-relaxed text-[11px] font-bold">
-                      Pay in cash directly to our courier when your package is handed to you. No advance payment required!
-                    </p>
-                  </div>
-                )}
+                <div className="flex justify-between text-gray-600 dark:text-gray-400">
+                  <span>EXPRESS SHIPPING</span>
+                  <span>
+                    {shippingFee === 0 ? (
+                      <span className="text-emerald-600 dark:text-emerald-400 font-black">FREE</span>
+                    ) : (
+                      `$${shippingFee.toFixed(2)}`
+                    )}
+                  </span>
+                </div>
 
-                {/* Final Confirm Button */}
+                <div className="flex justify-between text-base font-black border-t-2 border-black dark:border-gray-700 pt-2 text-[#5b5fef] dark:text-purple-400">
+                  <span>GRAND TOTAL</span>
+                  <span>${grandTotal.toFixed(2)}</span>
+                </div>
+              </div>
+
+              {/* ACTION BUTTON DEPENDING ON STEP */}
+              {checkoutStep === 'cart' && (
                 <button
-                  type="submit"
-                  className="w-full bg-[#5b5fef] text-white font-black py-3.5 border-3 border-black shadow-[4px_4px_0_0_#000] hover:shadow-[2px_2px_0_0_#000] hover:translate-x-0.5 hover:translate-y-0.5 active:shadow-none active:translate-x-1 active:translate-y-1 transition-all cursor-pointer text-sm uppercase tracking-wide"
+                  onClick={handleProceedToAddress}
+                  className="w-full bg-[#5b5fef] text-white p-3.5 font-black text-xs border-2 border-black dark:border-white shadow-[4px_4px_0_0_#000] hover:bg-black dark:hover:bg-purple-600 active:scale-[0.99] transition-all cursor-pointer flex items-center justify-center gap-2"
                 >
-                  CONFIRM & PAY (${total.toFixed(2)}) &rarr;
+                  PROCEED TO CHECKOUT <IoArrowForward size={16} />
                 </button>
-              </form>
-            </div>
-          )}
+              )}
 
-          {/* STEP 4: ORDER SUCCESS VIEW */}
-          {checkoutStep === 'success' && completedOrder && (
-            <div className="p-6 flex-1 overflow-y-auto flex flex-col items-center justify-center text-center space-y-4 bg-emerald-50">
-              <div className="w-16 h-16 bg-emerald-500 text-white rounded-full flex items-center justify-center border-3 border-black shadow-[4px_4px_0_0_#000]">
-                <IoCheckmarkCircle size={40} />
-              </div>
+              {checkoutStep === 'address' && (
+                <button
+                  onClick={handleSaveAddressForm}
+                  className="w-full bg-[#5b5fef] text-white p-3.5 font-black text-xs border-2 border-black dark:border-white shadow-[4px_4px_0_0_#000] hover:bg-black dark:hover:bg-purple-600 active:scale-[0.99] transition-all cursor-pointer flex items-center justify-center gap-2"
+                >
+                  SAVE ADDRESS & CONTINUE <IoArrowForward size={16} />
+                </button>
+              )}
 
-              <div>
-                <span className="bg-emerald-600 text-white text-[10px] font-black px-2.5 py-1 border border-black uppercase tracking-wider">
-                  ORDER PLACED SUCCESSFULLY
-                </span>
-                <h3 className="text-xl font-black text-black mt-2">
-                  THANK YOU FOR YOUR ORDER!
-                </h3>
-                <p className="text-xs font-bold text-gray-600 mt-1">
-                  ORDER ID: <span className="font-mono font-black text-[#5b5fef]">{completedOrder.id}</span>
-                </p>
-              </div>
-
-              <div className="w-full border-3 border-black bg-white p-4 text-left text-xs space-y-2 shadow-[4px_4px_0_0_#000]">
-                <div className="border-b border-gray-300 pb-2">
-                  <p className="text-[10px] text-gray-500 font-bold">SHIPPING ADDRESS</p>
-                  <p className="font-black">{completedOrder.address.fullName}</p>
-                  <p className="text-gray-700">{completedOrder.address.street}, {completedOrder.address.city}</p>
-                </div>
-                <div className="border-b border-gray-300 pb-2">
-                  <p className="text-[10px] text-gray-500 font-bold">PAYMENT METHOD</p>
-                  <p className="font-black text-[#5b5fef]">{completedOrder.paymentMethod}</p>
-                </div>
-                <div className="flex justify-between pt-1 font-black text-sm">
-                  <span>TOTAL PAID</span>
-                  <span>${completedOrder.total.toFixed(2)}</span>
-                </div>
-              </div>
-
-              <button
-                onClick={() => {
-                  onClose();
-                  navigate('/shop');
-                }}
-                className="w-full bg-[#5b5fef] text-white font-black py-3 border-3 border-black shadow-[4px_4px_0_0_#000] cursor-pointer text-xs uppercase"
-              >
-                CONTINUE SHOPPING &rarr;
-              </button>
+              {checkoutStep === 'payment' && (
+                <button
+                  onClick={handlePlaceOrder}
+                  className="w-full bg-emerald-600 text-white p-3.5 font-black text-xs border-2 border-black dark:border-white shadow-[4px_4px_0_0_#000] hover:bg-emerald-700 active:scale-[0.99] transition-all cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <IoShieldCheckmarkOutline size={18} /> CONFIRM & PLACE ORDER (${grandTotal.toFixed(2)})
+                </button>
+              )}
             </div>
           )}
         </div>

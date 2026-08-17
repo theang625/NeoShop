@@ -29,13 +29,26 @@ export default function Register() {
     }
 
     const userData = {
+      id: `u-${Date.now()}`,
       firstName,
       lastName,
-      email,
+      email: email.trim().toLowerCase(),
+      role: 'USER', // Standard accounts are restricted to USER role
+      status: 'Active',
       createdAt: new Date().toISOString(),
     };
 
+    try {
+      const stored = localStorage.getItem('neoshop_users');
+      const users = stored ? JSON.parse(stored) : [];
+      users.push(userData);
+      localStorage.setItem('neoshop_users', JSON.stringify(users));
+    } catch (err) {
+      console.error('Error saving new user:', err);
+    }
+
     localStorage.setItem('user', JSON.stringify(userData));
+    window.dispatchEvent(new Event('storage'));
     setError('');
 
     navigate('/');
@@ -59,10 +72,7 @@ export default function Register() {
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div className="flex flex-col gap-1">
-            <label
-              htmlFor="first-name"
-              className="text-xs font-bold tracking-wide"
-            >
+            <label htmlFor="first-name" className="text-xs font-bold tracking-wide">
               FIRST NAME
             </label>
             <input
@@ -75,10 +85,7 @@ export default function Register() {
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label
-              htmlFor="last-name"
-              className="text-xs font-bold tracking-wide"
-            >
+            <label htmlFor="last-name" className="text-xs font-bold tracking-wide">
               LAST NAME
             </label>
             <input
@@ -103,11 +110,9 @@ export default function Register() {
               className="border-2 border-black px-3 py-2.5 outline-none focus:shadow-[4px_4px_0_#000] transition-all"
             />
           </div>
+
           <div className="flex flex-col gap-1">
-            <label
-              htmlFor="password"
-              className="text-xs font-bold tracking-wide"
-            >
+            <label htmlFor="password" className="text-xs font-bold tracking-wide">
               PASSWORD
             </label>
             <div className="relative flex items-center">
@@ -119,61 +124,39 @@ export default function Register() {
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full border-2 border-black pl-3 pr-10 py-2.5 outline-none focus:shadow-[4px_4px_0_#000] transition-all"
               />
+
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-3 flex items-center justify-center text-black transition-colors"
+                className="absolute right-3 flex items-center justify-center text-black"
               >
-                {showPassword ? (
-                  <FaRegEyeSlash size={18} />
-                ) : (
-                  <FaRegEye size={18} />
-                )}
+                {showPassword ? <FaRegEyeSlash size={18} /> : <FaRegEye size={18} />}
               </button>
             </div>
           </div>
+
           {error && (
             <p className="text-sm font-bold text-red-600 border-2 border-red-600 bg-red-50 px-3 py-2">
               {error}
             </p>
           )}
+
           <button
             type="submit"
             className="w-full bg-[#5b5fef] text-white font-black py-3 border-2 border-black shadow-[4px_4px_0_#000] hover:shadow-[2px_2px_0_#000] hover:translate-x-0.5 hover:translate-y-0.5 active:shadow-none active:translate-x-1 active:translate-y-1 transition-all cursor-pointer"
           >
-            SIGN UP
+            CREATE ACCOUNT
           </button>
         </form>
 
-        <div className="flex items-center gap-3 my-6">
-          <div className="flex-1 h-0.5 bg-black" />
-          <span className="text-xs font-bold">OR</span>
-          <div className="flex-1 h-0.5 bg-black" />
-        </div>
-
-        <div className="flex gap-3 justify-center">
-          {['G', 'F', 'X'].map((letter) => (
-            <div
-              key={letter}
-              className="w-12 h-12 flex items-center justify-center border-2 border-black font-black text-lg cursor-pointer hover:bg-black hover:text-white transition-colors"
-            >
-              {letter}
-            </div>
-          ))}
-        </div>
-
         <div className="text-center text-sm mt-6">
           Already have an account?{' '}
-          <Link
-            to="/login"
-            className="font-bold text-[#5b5fef] hover:underline"
-          >
-            Sign in
+          <Link to="/login" className="font-bold text-[#5b5fef] hover:underline">
+            Log in
           </Link>
         </div>
       </div>
     </div>
   );
 }
-

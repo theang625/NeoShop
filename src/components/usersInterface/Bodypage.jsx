@@ -3,72 +3,27 @@ import { useNavigate } from 'react-router-dom';
 import { IoHeartOutline, IoHeart } from 'react-icons/io5';
 import { getFavourites, toggleFavourite } from '../../utils/favourites';
 import { addToCart } from '../../utils/cart';
+import { getProducts } from '../../utils/products';
 
-const products = [
-  {
-    id: 1,
-    tag: 'NEW',
-    name: 'SNEAKERS',
-    price: '$280.00',
-    desc: 'A-01 Velocity Series. Engineered sole with structural TPU cage for maximum stability.',
-    img: 'https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?w=600&q=80',
-  },
-  {
-    id: 2,
-    tag: 'LIMITED',
-    name: 'WATCHES',
-    price: '$550.00',
-    desc: 'Chrono-V. Matte black forged steel with sapphire crystal and primary purple accents.',
-    img: 'https://images.unsplash.com/photo-1524805444758-089113d48a6d?w=600&q=80',
-  },
-  {
-    id: 3,
-    tag: null,
-    name: 'BAGS',
-    price: '$190.00',
-    desc: 'Modular Carry-All. 1000D Cordura construction with laser-cut MOLLE webbing.',
-    img: 'https://images.unsplash.com/photo-1548036328-c9fa89d128fa?w=600&q=80',
-  },
-  {
-    id: 4,
-    tag: 'NEW',
-    name: 'JACKETS',
-    price: '$340.00',
-    desc: 'Storm-Runner Shell. Waterproof ripstop nylon with sealed seams and magnetic vents.',
-    img: 'https://images.unsplash.com/photo-1551028719-00167b16eac5?w=600&q=80',
-  },
-  {
-    id: 5,
-    tag: null,
-    name: 'BACKPACKS',
-    price: '$210.00',
-    desc: 'Cargo-X Daypack. Hard-shell base panel with modular MOLLE straps and hidden laptop sleeve.',
-    img: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=600&q=80',
-  },
-  {
-    id: 6,
-    tag: 'LIMITED',
-    name: 'SUNGLASSES',
-    price: '$120.00',
-    desc: 'Optic-9 Frame. CNC-milled aluminum arms with polarized smoke-tint lenses.',
-    img: 'https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=600&q=80',
-  },
-];
 
 export default function PageBody() {
   const navigate = useNavigate();
+  const [products, setProductsList] = useState(getProducts());
   const [favourites, setFavourites] = useState(getFavourites());
   const [toastMessage, setToastMessage] = useState(null);
 
   useEffect(() => {
-    const handleFavUpdate = () => {
+    const handleUpdate = () => {
       setFavourites(getFavourites());
+      setProductsList(getProducts());
     };
-    window.addEventListener('favouritesUpdated', handleFavUpdate);
-    window.addEventListener('storage', handleFavUpdate);
+    window.addEventListener('favouritesUpdated', handleUpdate);
+    window.addEventListener('productsUpdated', handleUpdate);
+    window.addEventListener('storage', handleUpdate);
     return () => {
-      window.removeEventListener('favouritesUpdated', handleFavUpdate);
-      window.removeEventListener('storage', handleFavUpdate);
+      window.removeEventListener('favouritesUpdated', handleUpdate);
+      window.removeEventListener('productsUpdated', handleUpdate);
+      window.removeEventListener('storage', handleUpdate);
     };
   }, []);
 

@@ -9,6 +9,9 @@ import {
   IoSearchSharp,
   IoHeartOutline,
   IoHeart,
+  IoShieldCheckmarkOutline,
+  IoSunnyOutline,
+  IoMoonOutline,
 } from 'react-icons/io5';
 import { AiOutlineQuestionCircle } from 'react-icons/ai';
 import { GoArrowRight } from 'react-icons/go';
@@ -16,65 +19,9 @@ import { IoMdPaper } from 'react-icons/io';
 import { MdOutlineShoppingCart, MdLogout } from 'react-icons/md';
 import { getFavourites } from '../../utils/favourites';
 import { getCartCount } from '../../utils/cart';
-
-const ALL_PRODUCTS = [
-  {
-    id: 1,
-    category: 'SNEAKERS',
-    name: 'SNEAKERS A-01 VELOCITY',
-    price: 280.0,
-    img: 'https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?w=600&q=80',
-  },
-  {
-    id: 2,
-    category: 'WATCHES',
-    name: 'CHRONO-V MATTE WATCH',
-    price: 550.0,
-    img: 'https://images.unsplash.com/photo-1524805444758-089113d48a6d?w=600&q=80',
-  },
-  {
-    id: 3,
-    category: 'BAGS',
-    name: 'MODULAR CARRY-ALL BAG',
-    price: 190.0,
-    img: 'https://images.unsplash.com/photo-1548036328-c9fa89d128fa?w=600&q=80',
-  },
-  {
-    id: 4,
-    category: 'JACKETS',
-    name: 'STORM-RUNNER SHELL',
-    price: 340.0,
-    img: 'https://images.unsplash.com/photo-1551028719-00167b16eac5?w=600&q=80',
-  },
-  {
-    id: 5,
-    category: 'BACKPACKS',
-    name: 'CARGO-X DAYPACK',
-    price: 210.0,
-    img: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=600&q=80',
-  },
-  {
-    id: 6,
-    category: 'SUNGLASSES',
-    name: 'OPTIC-9 CNC SHADES',
-    price: 120.0,
-    img: 'https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=600&q=80',
-  },
-  {
-    id: 7,
-    category: 'SNEAKERS',
-    name: 'NEO RETRO HIGH-TOP',
-    price: 310.0,
-    img: 'https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?w=600&q=80',
-  },
-  {
-    id: 8,
-    category: 'JACKETS',
-    name: 'CYBER TRENCH COAT',
-    price: 420.0,
-    img: 'https://images.unsplash.com/photo-1544441893-675973e31985?w=600&q=80',
-  },
-];
+import { getProducts } from '../../utils/products';
+import { getSettings } from '../../utils/settings';
+import { getTheme, toggleTheme } from '../../utils/theme';
 
 const Navbar = () => {
   const blue = '#5b5fef';
@@ -96,12 +43,18 @@ const Navbar = () => {
   const [favouritesCount, setFavouritesCount] = useState(0);
   const [cartCount, setCartCount] = useState(0);
   const [currentUser, setCurrentUser] = useState(null);
+  const [allProducts, setAllProducts] = useState(getProducts());
+  const [settings, setSettings] = useState(getSettings());
+  const [currentTheme, setCurrentThemeState] = useState(getTheme());
   const searchContainerRef = useRef(null);
 
   const syncAllState = () => {
     const favs = getFavourites();
     setFavouritesCount(favs.length);
     setCartCount(getCartCount());
+    setAllProducts(getProducts());
+    setSettings(getSettings());
+    setCurrentThemeState(getTheme());
     try {
       const u = localStorage.getItem('user');
       setCurrentUser(u ? JSON.parse(u) : null);
@@ -114,6 +67,9 @@ const Navbar = () => {
     syncAllState();
     window.addEventListener('favouritesUpdated', syncAllState);
     window.addEventListener('cartUpdated', syncAllState);
+    window.addEventListener('productsUpdated', syncAllState);
+    window.addEventListener('settingsUpdated', syncAllState);
+    window.addEventListener('themeUpdated', syncAllState);
     window.addEventListener('storage', syncAllState);
 
     const handleClickOutside = (e) => {
@@ -127,6 +83,9 @@ const Navbar = () => {
     return () => {
       window.removeEventListener('favouritesUpdated', syncAllState);
       window.removeEventListener('cartUpdated', syncAllState);
+      window.removeEventListener('productsUpdated', syncAllState);
+      window.removeEventListener('settingsUpdated', syncAllState);
+      window.removeEventListener('themeUpdated', syncAllState);
       window.removeEventListener('storage', syncAllState);
       document.removeEventListener('mousedown', handleClickOutside);
     };
@@ -144,6 +103,11 @@ const Navbar = () => {
     navigate('/');
   };
 
+  const handleToggleTheme = () => {
+    const next = toggleTheme();
+    setCurrentThemeState(next);
+  };
+
   const handleSearchSubmit = (term = searchQuery) => {
     if (term.trim()) {
       navigate(`/shop?search=${encodeURIComponent(term.trim())}`);
@@ -154,7 +118,7 @@ const Navbar = () => {
   };
 
   const searchResults = searchQuery.trim()
-    ? ALL_PRODUCTS.filter(
+    ? allProducts.filter(
         (p) =>
           p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
           p.category.toLowerCase().includes(searchQuery.toLowerCase())
@@ -162,23 +126,30 @@ const Navbar = () => {
     : [];
 
   return (
-    <div className="bg-gray-100 relative">
+    <div className="bg-gray-100 dark:bg-gray-900 text-black dark:text-white relative font-mono transition-colors">
+      {/* Top Announcement Bar */}
+      {settings.announcement && (
+        <div className="bg-black dark:bg-gray-950 text-white text-[10px] sm:text-xs font-bold py-1.5 px-4 text-center border-b border-gray-800 tracking-wider truncate">
+          {settings.announcement}
+        </div>
+      )}
+
       {/* Sidebar Backdrop Overlay */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 bg-black/40 z-40 transition-opacity"
+          className="fixed inset-0 bg-black/60 z-40 transition-opacity"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       {/* Sidebar */}
       <div
-        className={`fixed top-0 left-0 z-50 bg-white w-80 max-w-[85vw] h-screen shadow-2xl duration-300 ease-in-out ${
+        className={`fixed top-0 left-0 z-50 bg-white dark:bg-black text-black dark:text-white w-80 max-w-[85vw] h-screen shadow-2xl duration-300 ease-in-out ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        } transition-transform flex flex-col`}
+        } transition-transform flex flex-col border-r-4 border-black dark:border-gray-800`}
       >
         <div
-          className="flex justify-between items-center p-4 border-b-2 border-black"
+          className="flex justify-between items-center p-4 border-b-2 border-black dark:border-gray-800"
           style={styles.font}
         >
           <Link
@@ -189,7 +160,7 @@ const Navbar = () => {
             NEO-SHOP
           </Link>
           <button
-            className="text-xl p-1.5 border-2 border-black transition-all duration-100 ease-in-out hover:bg-red-100 hover:text-red-500 active:scale-90 cursor-pointer"
+            className="text-xl p-1.5 border-2 border-black dark:border-white transition-all duration-100 ease-in-out hover:bg-red-100 dark:hover:bg-red-950 hover:text-red-500 cursor-pointer"
             onClick={() => setSidebarOpen(false)}
           >
             <IoCloseSharp size={20} />
@@ -198,40 +169,57 @@ const Navbar = () => {
 
         {/* Sidebar Content */}
         <div className="p-4 flex flex-col space-y-4 flex-1 overflow-y-auto">
+          {/* THEME SWITCHER BUTTON IN SIDEBAR */}
+          <div className="bg-gray-100 dark:bg-gray-900 border-2 border-black dark:border-gray-700 p-3 shadow-[3px_3px_0_0_#000] dark:shadow-[3px_3px_0_0_#333]">
+            <div className="flex justify-between items-center text-xs font-black mb-2">
+              <span>COLOR THEME</span>
+              <span className="bg-[#5b5fef] text-white px-2 py-0.5 text-[9px] font-black uppercase">
+                {currentTheme} MODE
+              </span>
+            </div>
+            <button
+              onClick={handleToggleTheme}
+              className="w-full bg-white dark:bg-black text-black dark:text-white p-2.5 border-2 border-black dark:border-white font-black text-xs flex items-center justify-center gap-2 hover:bg-[#5b5fef] hover:text-white dark:hover:bg-[#5b5fef] transition-colors cursor-pointer"
+            >
+              {currentTheme === 'dark' ? (
+                <>
+                  <IoSunnyOutline size={18} className="text-yellow-400" /> SWITCH TO LIGHT MODE
+                </>
+              ) : (
+                <>
+                  <IoMoonOutline size={18} className="text-purple-600" /> SWITCH TO DARK MODE
+                </>
+              )}
+            </button>
+          </div>
 
           <ul className="flex flex-col space-y-2" style={styles.font}>
             <Link
               to="/shop"
               onClick={() => setSidebarOpen(false)}
-              className="group flex border-2 border-black justify-between items-center p-3 transition-all duration-300 hover:border-[#5b5fef] hover:bg-gray-100 cursor-pointer"
+              className="group flex border-2 border-black dark:border-gray-700 justify-between items-center p-3 transition-all duration-300 hover:border-[#5b5fef] hover:bg-gray-100 dark:hover:bg-gray-900 cursor-pointer"
             >
               <li className="text-sm sm:text-base font-bold group-hover:text-[#5b5fef]">
                 SHOP ALL
               </li>
-              <GoArrowRight
-                size={18}
-                className="text-black group-hover:text-[#5b5fef]"
-              />
+              <GoArrowRight size={18} className="text-black dark:text-white group-hover:text-[#5b5fef]" />
             </Link>
 
             <Link
               to="/shop?tag=NEW"
               onClick={() => setSidebarOpen(false)}
-              className="group flex border-2 border-black justify-between items-center p-3 transition-all duration-300 hover:border-[#5b5fef] hover:bg-gray-100 cursor-pointer"
+              className="group flex border-2 border-black dark:border-gray-700 justify-between items-center p-3 transition-all duration-300 hover:border-[#5b5fef] hover:bg-gray-100 dark:hover:bg-gray-900 cursor-pointer"
             >
               <li className="text-sm sm:text-base font-bold group-hover:text-[#5b5fef]">
                 NEW DROPS
               </li>
-              <GoArrowRight
-                size={18}
-                className="text-black group-hover:text-[#5b5fef]"
-              />
+              <GoArrowRight size={18} className="text-black dark:text-white group-hover:text-[#5b5fef]" />
             </Link>
 
             <Link
               to="/shop?category=FAVOURITES"
               onClick={() => setSidebarOpen(false)}
-              className="group flex border-2 border-black justify-between items-center p-3 transition-all duration-300 hover:border-[#5b5fef] hover:bg-gray-100 cursor-pointer"
+              className="group flex border-2 border-black dark:border-gray-700 justify-between items-center p-3 transition-all duration-300 hover:border-[#5b5fef] hover:bg-gray-100 dark:hover:bg-gray-900 cursor-pointer"
             >
               <div className="flex items-center gap-2">
                 <li className="text-sm sm:text-base font-bold group-hover:text-[#5b5fef]">
@@ -243,15 +231,36 @@ const Navbar = () => {
                   </span>
                 )}
               </div>
-              <GoArrowRight
-                size={18}
-                className="text-black group-hover:text-[#5b5fef]"
-              />
+              <GoArrowRight size={18} className="text-black dark:text-white group-hover:text-[#5b5fef]" />
             </Link>
+
+            <Link
+              to="/about"
+              onClick={() => setSidebarOpen(false)}
+              className="group flex border-2 border-black dark:border-gray-700 justify-between items-center p-3 transition-all duration-300 hover:border-[#5b5fef] hover:bg-gray-100 dark:hover:bg-gray-900 cursor-pointer"
+            >
+              <li className="text-sm sm:text-base font-bold group-hover:text-[#5b5fef]">
+                ABOUT US
+              </li>
+              <GoArrowRight size={18} className="text-black dark:text-white group-hover:text-[#5b5fef]" />
+            </Link>
+
+            {currentUser?.role === 'ADMIN' && (
+              <Link
+                to="/admin"
+                onClick={() => setSidebarOpen(false)}
+                className="group flex border-2 border-black bg-black dark:bg-purple-950 text-white justify-between items-center p-3 transition-all duration-300 hover:bg-[#5b5fef] cursor-pointer"
+              >
+                <li className="text-sm sm:text-base font-black flex items-center gap-2">
+                  <IoShieldCheckmarkOutline /> ADMIN DASHBOARD
+                </li>
+                <GoArrowRight size={18} className="text-white" />
+              </Link>
+            )}
           </ul>
 
           <div className="pt-2">
-            <div className="border-t-2 border-dashed border-black mb-4"></div>
+            <div className="border-t-2 border-dashed border-black dark:border-gray-700 mb-4"></div>
             <ul className="flex flex-col gap-3" style={styles.font}>
               <li
                 onClick={() => {
@@ -296,11 +305,11 @@ const Navbar = () => {
       </div>
 
       {/* Main Header Bar */}
-      <main className="border-b-2 border-gray-600 bg-gray-100">
+      <main className="border-b-2 border-gray-600 dark:border-gray-800 bg-gray-100 dark:bg-black">
         <header className="flex justify-between items-center p-3 sm:p-4 max-w-7xl mx-auto gap-2">
           <div className="flex items-center gap-2 sm:gap-4 shrink-0">
             <button
-              className="lg:hidden p-1.5 sm:p-2 border-2 border-black transition-all duration-300 hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] active:scale-90 cursor-pointer bg-white"
+              className="lg:hidden p-1.5 sm:p-2 border-2 border-black dark:border-white transition-all duration-300 hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] active:scale-90 cursor-pointer bg-white dark:bg-black"
               onClick={() => setSidebarOpen(true)}
               aria-label="Open Menu"
             >
@@ -317,10 +326,7 @@ const Navbar = () => {
           </div>
 
           {/* Desktop Navigation Links */}
-          <ul
-            className="hidden lg:flex items-center p-2 gap-6"
-            style={styles.font}
-          >
+          <ul className="hidden lg:flex items-center p-2 gap-6" style={styles.font}>
             <li className="relative text-sm font-bold cursor-pointer group hover:text-[#5b5fef]">
               <Link to="/shop">SHOP ALL</Link>
               <span
@@ -335,14 +341,41 @@ const Navbar = () => {
                 style={{ backgroundColor: blue }}
               ></span>
             </li>
+            <li className="relative text-sm font-bold cursor-pointer group hover:text-[#5b5fef]">
+              <Link to="/about">ABOUT</Link>
+              <span
+                className="absolute left-1/2 -bottom-1 w-0 h-0.5 transition-all duration-300 ease-in-out group-hover:w-full group-hover:left-0"
+                style={{ backgroundColor: blue }}
+              ></span>
+            </li>
+            {currentUser?.role === 'ADMIN' && (
+              <li className="relative text-sm font-black cursor-pointer bg-black text-white px-2.5 py-1 border border-black hover:bg-[#5b5fef] transition-colors">
+                <Link to="/admin" className="flex items-center gap-1">
+                  ADMIN
+                </Link>
+              </li>
+            )}
           </ul>
 
           {/* Header Action Icons */}
           <span className="flex gap-1.5 sm:gap-2.5 items-center shrink-0">
-            {/* Search Bar - Responsive toggle on mobile */}
+            {/* Theme Toggle Header Button */}
+            <button
+              onClick={handleToggleTheme}
+              className="flex items-center justify-center h-9 w-9 sm:h-10 sm:w-10 border-2 border-black dark:border-gray-700 bg-white dark:bg-gray-900 transition-all duration-300 hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] dark:hover:shadow-[3px_3px_0px_0px_rgba(255,255,255,1)] active:scale-90 cursor-pointer shrink-0"
+              title={currentTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {currentTheme === 'dark' ? (
+                <IoSunnyOutline size={18} className="text-yellow-400" />
+              ) : (
+                <IoMoonOutline size={18} className="text-black" />
+              )}
+            </button>
+
+            {/* Search Bar */}
             <div className="relative" ref={searchContainerRef}>
               <div
-                className={`flex items-center gap-1.5 sm:gap-2 p-1.5 sm:p-2 h-9 sm:h-10 border-2 border-black transition-all duration-300 bg-white ${
+                className={`flex items-center gap-1.5 sm:gap-2 p-1.5 sm:p-2 h-9 sm:h-10 border-2 border-black dark:border-gray-700 transition-all duration-300 bg-white dark:bg-gray-900 ${
                   mobileSearchOpen
                     ? 'w-48 sm:w-56'
                     : 'w-9 sm:w-auto sm:min-w-[160px] md:min-w-[200px]'
@@ -350,7 +383,7 @@ const Navbar = () => {
               >
                 <IoSearchSharp
                   size={18}
-                  className="text-black shrink-0 cursor-pointer"
+                  className="text-black dark:text-white shrink-0 cursor-pointer"
                   onClick={() => {
                     if (!mobileSearchOpen && window.innerWidth < 640) {
                       setMobileSearchOpen(true);
@@ -380,7 +413,7 @@ const Navbar = () => {
                       setSearchQuery('');
                       setShowSearchResults(false);
                     }}
-                    className="text-gray-400 hover:text-black font-bold text-xs shrink-0"
+                    className="text-gray-400 hover:text-black dark:hover:text-white font-bold text-xs shrink-0"
                   >
                     ×
                   </button>
@@ -389,8 +422,8 @@ const Navbar = () => {
 
               {/* Live Search Results Dropdown Preview */}
               {showSearchResults && searchQuery.trim() && (
-                <div className="absolute right-0 top-12 w-64 sm:w-80 bg-white border-3 border-black shadow-[6px_6px_0_0_#000] z-50 p-2 font-mono space-y-2">
-                  <div className="text-[10px] font-bold text-gray-500 border-b border-gray-200 pb-1 px-2 flex justify-between">
+                <div className="absolute right-0 top-12 w-64 sm:w-80 bg-white dark:bg-black border-3 border-black dark:border-gray-700 shadow-[6px_6px_0_0_#000] dark:shadow-[6px_6px_0_0_#333] z-50 p-2 font-mono space-y-2">
+                  <div className="text-[10px] font-bold text-gray-500 border-b border-gray-200 dark:border-gray-800 pb-1 px-2 flex justify-between">
                     <span>SEARCH RESULTS</span>
                     <span>{searchResults.length} FOUND</span>
                   </div>
@@ -405,7 +438,7 @@ const Navbar = () => {
                         <div
                           key={prod.id}
                           onClick={() => handleSearchSubmit(prod.name)}
-                          className="flex items-center gap-3 p-2 hover:bg-gray-100 border border-transparent hover:border-black transition-colors cursor-pointer"
+                          className="flex items-center gap-3 p-2 hover:bg-gray-100 dark:hover:bg-gray-900 border border-transparent hover:border-black dark:hover:border-white transition-colors cursor-pointer"
                         >
                           <img
                             src={prod.img}
@@ -441,14 +474,14 @@ const Navbar = () => {
             {/* Favourites Action Icon Button */}
             <button
               onClick={() => navigate('/shop?category=FAVOURITES')}
-              className="relative flex items-center justify-center h-9 w-9 sm:h-10 sm:w-10 border-2 border-black bg-white transition-all duration-300 ease-in-out hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] active:scale-90 cursor-pointer shrink-0"
+              className="relative flex items-center justify-center h-9 w-9 sm:h-10 sm:w-10 border-2 border-black dark:border-gray-700 bg-white dark:bg-gray-900 transition-all duration-300 ease-in-out hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] active:scale-90 cursor-pointer shrink-0"
               aria-label="Favourites"
               title="View Favourites"
             >
               {favouritesCount > 0 ? (
                 <IoHeart size={18} className="text-red-500" />
               ) : (
-                <IoHeartOutline size={18} className="text-black" />
+                <IoHeartOutline size={18} className="text-black dark:text-white" />
               )}
               {favouritesCount > 0 && (
                 <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[9px] sm:text-[10px] font-black w-4.5 h-4.5 sm:w-5 sm:h-5 flex items-center justify-center border-2 border-black rounded-full shadow-[1px_1px_0_0_#000]">
@@ -460,7 +493,7 @@ const Navbar = () => {
             {/* Cart Header Button */}
             <button
               onClick={() => setShowCartDrawer(true)}
-              className="relative flex items-center justify-center h-9 w-9 sm:h-10 sm:w-10 bg-[#5b5fef] border-2 border-black transition-all duration-300 ease-in-out hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] active:scale-90 cursor-pointer shrink-0"
+              className="relative flex items-center justify-center h-9 w-9 sm:h-10 sm:w-10 bg-[#5b5fef] border-2 border-black dark:border-gray-700 transition-all duration-300 ease-in-out hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] active:scale-90 cursor-pointer shrink-0"
               aria-label="Shopping Cart"
               title="Shopping Cart"
             >
@@ -475,13 +508,13 @@ const Navbar = () => {
             {/* Account Header Button */}
             <button
               onClick={handleAccountClick}
-              className={`relative flex items-center justify-center h-9 w-9 sm:h-10 sm:w-10 border-2 border-black transition-all duration-300 ease-in-out hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] active:scale-90 cursor-pointer shrink-0 ${
-                currentUser ? 'bg-emerald-50' : 'bg-white'
+              className={`relative flex items-center justify-center h-9 w-9 sm:h-10 sm:w-10 border-2 border-black dark:border-gray-700 transition-all duration-300 ease-in-out hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] active:scale-90 cursor-pointer shrink-0 ${
+                currentUser ? 'bg-emerald-50 dark:bg-emerald-950' : 'bg-white dark:bg-gray-900'
               }`}
               aria-label="Account"
               title={currentUser ? `Logged in as ${currentUser.email || 'User'}` : 'Account'}
             >
-              <IoPersonOutline size={18} className="text-black" />
+              <IoPersonOutline size={18} className="text-black dark:text-white" />
               {currentUser && (
                 <span className="absolute -top-1 -right-1 w-2.5 h-2.5 sm:w-3 sm:h-3 bg-emerald-500 border-2 border-black rounded-full"></span>
               )}
