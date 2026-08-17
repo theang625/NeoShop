@@ -9,12 +9,10 @@ export default function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
-        {/* Pages with Navbar + Footer */}
+        {/* Main pages with Navbar + Footer */}
         <Route element={<Layout />}>
           <Route path="/" element={<Bodypage />} />
           <Route path="/shop" element={<Shop />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
         </Route>
 
         {/* Auth pages — no Navbar/Footer */}
@@ -24,3 +22,4 @@ export default function AppRouter() {
     </BrowserRouter>
   );
 }
+
