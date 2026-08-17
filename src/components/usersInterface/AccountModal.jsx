@@ -7,8 +7,9 @@ import {
   IoLogOutOutline,
   IoLocationOutline,
   IoPencil,
+  IoTrashOutline,
 } from 'react-icons/io5';
-import { getShippingAddress, saveShippingAddress } from '../../utils/address';
+import { getShippingAddress, saveShippingAddress, deleteShippingAddress } from '../../utils/address';
 
 export default function AccountModal({ isOpen, onClose, onLogout }) {
   const navigate = useNavigate();
@@ -22,20 +23,36 @@ export default function AccountModal({ isOpen, onClose, onLogout }) {
     postalCode: '',
   });
 
+  const syncAddress = () => {
+    const current = getShippingAddress();
+    setAddress(current);
+    if (current) {
+      setFormData({
+        fullName: current.fullName || '',
+        phone: current.phone || '',
+        street: current.street || '',
+        city: current.city || '',
+        postalCode: current.postalCode || '',
+      });
+    } else {
+      setFormData({
+        fullName: '',
+        phone: '',
+        street: '',
+        city: '',
+        postalCode: '',
+      });
+    }
+  };
+
   useEffect(() => {
     if (isOpen) {
-      const current = getShippingAddress();
-      setAddress(current);
-      if (current) {
-        setFormData({
-          fullName: current.fullName || '',
-          phone: current.phone || '',
-          street: current.street || '',
-          city: current.city || '',
-          postalCode: current.postalCode || '',
-        });
-      }
+      syncAddress();
     }
+    window.addEventListener('addressUpdated', syncAddress);
+    return () => {
+      window.removeEventListener('addressUpdated', syncAddress);
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -70,6 +87,14 @@ export default function AccountModal({ isOpen, onClose, onLogout }) {
     const saved = saveShippingAddress(formData);
     setAddress(saved);
     setEditingAddress(false);
+  };
+
+  const handleDeleteAddress = () => {
+    if (window.confirm('Are you sure you want to delete your saved shipping address?')) {
+      deleteShippingAddress();
+      setAddress(null);
+      setEditingAddress(false);
+    }
   };
 
   return (
@@ -130,13 +155,25 @@ export default function AccountModal({ isOpen, onClose, onLogout }) {
                   <IoLocationOutline size={18} className="text-[#5b5fef]" />
                   <span>SHIPPING ADDRESS</span>
                 </div>
-                <button
-                  onClick={() => setEditingAddress(!editingAddress)}
-                  className="text-[10px] font-bold underline flex items-center gap-1 hover:text-[#5b5fef] cursor-pointer"
-                >
-                  <IoPencil size={12} />
-                  {editingAddress ? 'CANCEL' : address ? 'EDIT' : '+ ADD'}
-                </button>
+                <div className="flex items-center gap-2">
+                  {address && !editingAddress && (
+                    <button
+                      onClick={handleDeleteAddress}
+                      className="text-[10px] font-bold text-red-600 hover:text-red-800 flex items-center gap-1 cursor-pointer border border-red-200 px-1.5 py-0.5 bg-red-50 hover:bg-red-100"
+                      title="Delete Address"
+                    >
+                      <IoTrashOutline size={12} />
+                      DELETE
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setEditingAddress(!editingAddress)}
+                    className="text-[10px] font-bold underline flex items-center gap-1 hover:text-[#5b5fef] cursor-pointer"
+                  >
+                    <IoPencil size={12} />
+                    {editingAddress ? 'CANCEL' : address ? 'EDIT' : '+ ADD'}
+                  </button>
+                </div>
               </div>
 
               {editingAddress ? (
@@ -204,7 +241,7 @@ export default function AccountModal({ isOpen, onClose, onLogout }) {
                   </button>
                 </form>
               ) : address ? (
-                <div className="text-xs space-y-1 bg-gray-50 p-2.5 border border-black">
+                <div className="text-xs space-y-1 bg-gray-50 p-2.5 border border-black relative">
                   <p className="font-black">{address.fullName}</p>
                   {address.phone && <p className="text-gray-600">📞 {address.phone}</p>}
                   <p className="text-gray-700">{address.street}</p>
