@@ -1,0 +1,7 @@
+* {
+  --primary: #000000;
+  --secondary: #ffffff;
+  --accent: #5e5bff;
+  --shadow: 8px 8px 0px var(--primary);
+  font-family: 'Courier New', monospace;
+}

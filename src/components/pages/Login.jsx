@@ -1,0 +1,132 @@
+import React, { useState } from 'react';
+import { FaRegEye, FaRegEyeSlash } from 'react-icons/fa6';
+
+export default function LoginPage() {
+  const mono = `'JetBrains Mono', 'Courier New', monospace`;
+
+  const styles = {
+    font: {
+      fontFamily: mono,
+    },
+  };
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+
+    if (!email || !password) {
+      setError('Please fill in both fields');
+      return;
+    }
+
+    const userData = {
+      email,
+      loggedInAt: new Date().toISOString(),
+    };
+
+    localStorage.setItem('user', JSON.stringify(userData));
+    setError('');
+
+    console.log('Logged in:', userData);
+  };
+
+  return (
+    <div
+      className="min-h-screen flex items-center justify-center bg-white-50 px-4"
+      style={styles.font}
+    >
+      <div className="w-full max-w-sm bg-white border-4 border-black shadow-[8px_8px_0_#000] p-8">
+        <h1 className="flex justify-center text-3xl font-black mb-6 tracking-tight ">
+          LOGIN
+        </h1>
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="email" className="text-xs font-bold tracking-wide">
+              EMAIL
+            </label>
+            <input
+              type="email"
+              id="email"
+              placeholder="your@email.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="border-3 border-black px-3 py-2.5 outline-none focus:shadow-[4px_4px_0_#000] transition-all"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor="password"
+              className="text-xs font-bold tracking-wide"
+            >
+              PASSWORD
+            </label>
+            <div className="relative flex items-center">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                id="password"
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full border-3 border-black pl-3 pr-16 py-2.5 outline-none focus:shadow-[4px_4px_0_#000] transition-all"
+              />
+
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 flex items-center justify-center text-black"
+              >
+                {showPassword ? (
+                  <FaRegEye size={18} strokeWidth={2.5} />
+                ) : (
+                  <FaRegEyeSlash size={18} strokeWidth={2.5} />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <p className="text-sm font-bold text-red-600 border-2 border-red-600 bg-red-50 px-3 py-2">
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            className="w-full bg-[#5b5fef] text-white font-black py-3 border-3 border-black shadow-[4px_4px_0_#000] hover:shadow-[2px_2px_0_#000] hover:translate-x-0.5 hover:translate-y-0.5 active:shadow-none active:translate-x-1 active:translate-y-1 transition-all"
+          >
+            SIGN IN
+          </button>
+        </form>
+
+        <div className="flex items-center gap-3 my-6">
+          <div className="flex-1 h-0.5 bg-black" />
+          <span className="text-xs font-bold">OR</span>
+          <div className="flex-1 h-0.5 bg-black" />
+        </div>
+
+        <div className="flex gap-3 justify-center">
+          {['G', 'F', 'X'].map((letter) => (
+            <div
+              key={letter}
+              className="w-12 h-12 flex items-center justify-center border-3 border-black font-black text-lg cursor-pointer hover:bg-black hover:text-white transition-colors"
+            >
+              {letter}
+            </div>
+          ))}
+        </div>
+
+        <div className="text-center text-sm mt-6">
+          Don't have an account?{' '}
+          <a className="font-bold text-[#5b5fef] hover:underline">Sign up</a>
+        </div>
+      </div>
+    </div>
+  );
+}
